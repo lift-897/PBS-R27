@@ -1,0 +1,19 @@
+# 许可与第三方组件
+
+PBS R27 是战队为机械研发工作流开发的独立工具。项目与 Dassault Systèmes、SOLIDWORKS 或 Bambu Lab 没有官方从属关系。产品名、商标及队标仍归各自权利人所有。本项目未授予代表战队或厂商发布产品的权利。
+
+## 原创部分
+
+Copyright (C) 2026 PBS R27 contributors
+
+除单独标明的第三方内容外，PBS R27 的原创程序源码、构建脚本和配置助手以 **GNU General Public License version 3 only** 发布（`GPL-3.0-only`），完整条款见 [LICENSE](LICENSE)。程序按现状提供，不附带适销性或特定用途适用性保证。修改和再分发请按许可证保留声明并提供相应源码。
+
+## 外部内容
+
+- [Three.js](https://github.com/mrdoob/three.js/tree/r146) 和 OrbitControls 使用 MIT 许可，许可文本见 [LICENSES/Three.js.txt](LICENSES/Three.js.txt) 及源码中的 `src/ui/three.txt`。
+- H2D、H2S 的 JSON 是从战队使用的 Bambu Studio 02.09.01.70 工程提取的打印配置。含厂商提供的配置、启动和结束指令等内容。上游 [Bambu Studio](https://github.com/bambulab/BambuStudio) 和 [BBL 配置](https://github.com/bambulab/BambuStudio/tree/master/resources/profiles/BBL) 的权利与适用许可由上游保留，随附 [上游 AGPL-3.0 许可文本](LICENSES/AGPL-3.0.txt)。这些配置不代表设备厂商对 PBS R27 的认证。请按实际设备复核，也可以自行载入可信工程模板。
+- Windows 便携版由源码构建并附带 [Microsoft.Web.WebView2 SDK](https://www.nuget.org/packages/Microsoft.Web.WebView2/1.0.3537.50) 的分发组件，许可和第三方声明位于便携包的 `WebView2-LICENSE.txt`、`WebView2-NOTICE.txt`。WebView2 Runtime 和系统运行库由用户通过微软官方安装程序安装。
+- 便携版随附 CPython 和 CAD、网格处理等 Python 包。Python 许可见 `runtime/LICENSE.txt`，依赖的元数据与许可在 `runtime/Lib/site-packages`。依赖可按 [requirements.txt](requirements.txt) 和 [构建说明](BUILD.md) 获取。外部组件仍沿用各自许可。
+- 手册中的 Windows 和微软网页截图用于说明安装步骤。SOLIDWORKS 和 Bambu Studio 桌面应用不随本程序提供，使用者需分别安装并满足相应授权要求。
+
+发现误标的第三方内容时，请通过仓库的 Issues 提供文件位置及上游来源，不要附带私人装配体。

@@ -1,0 +1,50 @@
+<!doctype html>
+<html lang="zh-CN"><head><meta charset="utf-8"><meta name="color-scheme" content="dark"><meta name="viewport" content="width=device-width, initial-scale=1"><title>{{PRODUCT}} · 内测版 0.3.5</title><link rel="icon" type="image/png" href="brand.png"><link rel="stylesheet" href="style.css"></head>
+<body>
+<header>
+<button class="brand" id="brand" title="返回首页" aria-label="{{PRODUCT}} · 返回首页">
+ <img class="brand-mark" src="brand.png" alt="" width="44" height="44" draggable="false">
+ <span class="brand-name">{{PRODUCT}}</span><small>BETA 0.3.5</small>
+</button>
+<div id="project"></div>
+<div class="right">
+ <button id="new"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M10 4v12M4 10h12"/></svg>导入</button>
+ <button id="save" hidden><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M3 3h11l3 3v11H3zM6 3v5h7V3m-7 14v-6h8v6"/></svg>保存任务</button>
+ <button id="clearWorkspace" hidden title="保存到最近任务，清空当前工作区并回到首页"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M12 8l5-6M3 14l5-7 7 5-4 5H3L1 16zM6 17l2-3m2 3 1-2M12 17h6"/></svg>清空工作区</button>
+ <button id="settings"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9.4 4.5 10 2h4l.6 2.5 2.6 1.6 2.6-.7 2 3.5-1.9 1.9v2.6l1.9 1.8-2 3.5-2.6-.8-2.6 1.6L14 22h-4l-.6-2.5-2.6-1.6-2.6.8-2-3.5 1.9-1.8v-2.6L2.2 9l2-3.6 2.6.7Z"/><circle cx="12" cy="12" r="3.4"/></svg>设置</button>
+</div>
+</header>
+<div id="home"></div>
+<div id="work" hidden>
+<div class="tools" role="toolbar" aria-label="打印与排盘">
+ <div id="machine"></div><div id="selectprofile"></div><button id="advanced">模板与工艺</button>
+ <span class="spacer"></span><button id="read" class="soft" disabled>一键分析<span id="pendingCount" hidden></span></button><button id="plan" class="dark">自动排盘</button>
+ <button class="soft" id="projectExport" title="可在 Bambu Studio 修改的 .3mf 工程">导出可编辑工程</button>
+ <button class="primary" id="printExport" title="已切片并校验的 .gcode.3mf">导出上机文件 ↗</button>
+</div>
+<div class="editTools" role="toolbar" aria-label="零件设置">
+ <button id="native" title="读取 SW 装配实例">读取总装</button><button id="all">批量设置</button>
+ <i class="divider"></i><div id="partTools"></div><span class="spacer"></span>
+ <button id="downTool" class="soft" title="直接在模型上点击想要贴床的外侧面"><svg width="16" height="16" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M10 1v12m-5-5 5 5 5-5M2 17h16"/></svg>选面朝下</button><button id="angles" title="逐件微调旋转角度">微调角度</button>
+</div>
+<main>
+ <aside><div id="lefttop"></div><div class="scroll" id="list"></div></aside>
+ <section id="board">
+  <div class="bar"><div class="modes" role="group" aria-label="预览方式">
+   <button id="picture" aria-pressed="false" title="查看原生件保存的图片，或查看模型快照"><svg viewBox="0 0 20 20" aria-hidden="true"><rect x="2" y="3" width="16" height="14" rx="2"/><circle cx="7" cy="8" r="1.6"/><path d="M3 15l4-4 3 3 4-5 4 4"/></svg>图片</button>
+   <button id="piece" aria-pressed="true" title="旋转、缩放单个零件，点击孔口定位"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M10 1.5l8 4.3v8.4l-8 4.3-8-4.3V5.8zM2 5.8l8 4.4 8-4.4M10 10.2v8.3"/></svg>交互 3D</button>
+   <button id="tray" aria-pressed="false">整盘预览</button></div><select id="which" aria-label="切换打印盘" hidden></select><span class="spacer"></span><button id="top">俯视</button><button id="reset">复位</button></div>
+  <div id="activePart"></div>
+  <div id="faceStrip" hidden></div>
+  <div id="viewport"><div id="scene"></div><div id="sceneLabel"></div><div id="sceneEmpty" hidden></div><div id="sceneHelp"></div></div>
+ </section>
+ <aside class="inspector"><div id="heading"></div><div id="holeActions"></div><div class="scroll" id="details"></div><div id="holeFoot"></div></aside>
+</main>
+<footer><div id="summary"></div><span class="spacer"></span><button class="flat" id="result" hidden>查看导出记录</button><button class="flat" id="notices">核对提示</button></footer>
+</div>
+<div id="toast" hidden></div>
+<dialog id="dialog"><div id="modal"></div></dialog>
+<div id="working" hidden><div><div class="spin"></div><b id="busyTitle"></b><p id="busyMsg"></p><span id="busyElapsed"></span><small>文件在本机处理，原始工程保持不变</small></div></div>
+<input hidden type="file" id="filepick">
+<script src="three.min.js"></script><script src="orbit.js"></script><script src="viewer.js"></script><script src="main.js"></script><script src="actions.js"></script>
+</body></html>
