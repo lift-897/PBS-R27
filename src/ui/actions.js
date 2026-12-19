@@ -141,8 +141,8 @@ function drawWordmark(){
   8:'M4 0H18L22 4V8L19.5 10L22 12V16L18 20H4L0 16V12L2.5 10L0 8V4ZM6.5 4.5L5.5 5.5V7L6.5 8H15.5L16.5 7V5.5L15.5 4.5ZM6.5 12L5.5 13V14.5L6.5 15.5H15.5L16.5 14.5V13L15.5 12Z',
   9:'M4 0H18L22 4V16L18 20H0L3 15.5H15L16.5 14V12H4L0 8V4ZM6.5 4.5L5.5 5.5V7L6.5 8H16.5V5.5L15.5 4.5Z'
  };
- name.innerHTML='<svg viewBox="0 0 164 20" aria-hidden="true"><title>'+text+'</title><defs><linearGradient id="season" x2="0" y2="1"><stop stop-color="#ffe5b7"/><stop offset="1" stop-color="#d9a660"/></linearGradient></defs><g transform="translate(5 0) skewX(-13)" fill-rule="evenodd">'+
-  [...text.replace(' ','')].map((ch,i)=>'<path transform="translate('+[0,26,52,85,111,136][i]+' 0)" fill="'+(i<3?'#f4f2ed':'url(#season)')+'" d="'+glyphs[ch]+'"/>').join('')+'</g></svg>'
+ name.innerHTML='<svg viewBox="0 0 164 20" aria-hidden="true"><title>'+text+'</title><defs><linearGradient id="season" x2="0" y2="1"><stop stop-color="#7aeacf"/><stop offset="1" stop-color="#7aeacf"/></linearGradient></defs><g transform="translate(5 0) skewX(-13)" fill-rule="evenodd">'+
+  [...text.replace(' ','')].map((ch,i)=>'<path transform="translate('+[0,26,52,85,111,136][i]+' 0)" fill="'+(i<3?'#f2f7fc':'url(#season)')+'" d="'+glyphs[ch]+'"/>').join('')+'</g></svg>'
 }
 async function init(){
  drawWordmark();

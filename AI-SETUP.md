@@ -1,6 +1,6 @@
 # PBS R27 · 交给本机 AI 的安装说明
 
-[Windows x64 发布页与校验文件](https://github.com/lift-897/PBS-R27/releases/tag/v0.3.5-beta.1) · [安装单 PDF](https://github.com/lift-897/PBS-R27/releases/download/v0.3.5-beta.1/PBS_R27_AI_Setup.pdf) · [图文手册](https://github.com/lift-897/PBS-R27/blob/v0.3.5-beta.1/docs/README.md)
+[Windows x64 发布页与校验文件](https://github.com/lift-897/PBS-R27/releases/tag/v0.3.5-beta.2) · [安装单 PDF](https://github.com/lift-897/PBS-R27/releases/download/v0.3.5-beta.2/PBS_R27_AI_Setup.pdf) · [图文手册](https://github.com/lift-897/PBS-R27/blob/v0.3.5-beta.2/docs/README.md)
 
 仅在电脑主人明确要求时执行。需要本机 Windows 交互桌面、文件操作和启动程序的权限。普通聊天 AI 只能解释步骤。PDF 和此文档不会自行执行程序。
 

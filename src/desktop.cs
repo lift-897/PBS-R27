@@ -72,8 +72,8 @@ namespace SWPrintStudio
     sealed class Studio : Form
     {
         // Use the native frame so snapping, resizing and accessibility still belong to Windows.
-        static readonly Color Surface = Color.FromArgb(24,24,24);
-        static readonly Color Champagne = Color.FromArgb(235,200,145);
+        static readonly Color Surface = Color.FromArgb(13,24,25);
+        static readonly Color Jade = Color.FromArgb(97,224,189);
         const int DarkCaption = 20, BorderColor = 34, CaptionColor = 35, CaptionTextColor = 36;
         [DllImport("dwmapi.dll")]
         static extern int DwmSetWindowAttribute(IntPtr hwnd, int attribute, ref int value, int size);
@@ -83,8 +83,8 @@ namespace SWPrintStudio
             base.OnHandleCreated(e);
             if (SystemInformation.HighContrast) return;
             int dark = 1, surface = ColorTranslator.ToWin32(Surface);
-            int title = ColorTranslator.ToWin32(Color.FromArgb(232,226,217));
-            int edge = ColorTranslator.ToWin32(Color.FromArgb(61,59,56));
+            int title = ColorTranslator.ToWin32(Color.FromArgb(243,249,247));
+            int edge = ColorTranslator.ToWin32(Color.FromArgb(48,72,71));
             // Older Windows builds ignore unsupported color attributes.
             if (DwmSetWindowAttribute(Handle, DarkCaption, ref dark, sizeof(int)) < 0)
                 DwmSetWindowAttribute(Handle, 19, ref dark, sizeof(int));
@@ -125,7 +125,7 @@ namespace SWPrintStudio
             web.DefaultBackgroundColor = BackColor;
             Controls.Add(web);
             splash = new Label { Dock = DockStyle.Fill, TextAlign = ContentAlignment.MiddleCenter,
-                Font = new Font("Microsoft YaHei UI", 14), BackColor = Surface, ForeColor = Champagne,
+                Font = new Font("Microsoft YaHei UI", 14), BackColor = Surface, ForeColor = Jade,
                 Text = Program.Product + "\n\n正在启动本地工作台…" };
             Controls.Add(splash);
             splash.BringToFront();

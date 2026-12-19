@@ -1,10 +1,12 @@
 # PBS R27 · Print Bridge for SOLIDWORKS
 
-**战队研发自用的 Windows 工具，当前为 0.3.5 内测版，仍在测试和完善。** 目前仅针对我们战队的装配与打印流程做过适配。
+**战队研发自用的 Windows 工具，当前为 0.3.5 内测版（beta.2），仍在测试和完善。** 目前仅针对我们战队的装配与打印流程做过适配。
 
 机械同学画完装配体后，往往还要逐个打开零件、找出哪些需要打印、统计重复件，再一个个导进切片软件。PBS R27 可以直接读 SOLIDWORKS Pack and Go 压缩包，把这些工作集中到一张可核对的清单里。确认零件、孔径和朝向后，就能按盘导出。
 
-[下载 Windows x64 便携包](https://github.com/lift-897/PBS-R27/releases/download/v0.3.5-beta.1/PBS_R27_Beta_x64.zip) · [给本机 AI 的安装单](https://github.com/lift-897/PBS-R27/releases/download/v0.3.5-beta.1/PBS_R27_AI_Setup.pdf) · [图文手册](docs/README.md) · [版本与校验值](https://github.com/lift-897/PBS-R27/releases/tag/v0.3.5-beta.1)
+[下载 Windows x64 便携包](https://github.com/lift-897/PBS-R27/releases/download/v0.3.5-beta.2/PBS_R27_Beta_x64.zip) · [给本机 AI 的安装单](https://github.com/lift-897/PBS-R27/releases/download/v0.3.5-beta.2/PBS_R27_AI_Setup.pdf) · [图文手册](docs/README.md) · [版本与校验值](https://github.com/lift-897/PBS-R27/releases/tag/v0.3.5-beta.2)
+
+本次更新采用银桥图标和「远山青绿」界面。选中零件时，清单与整盘预览会同步高亮。点击孔位后，右侧会显示对应的补偿说明，小窗口也会自动滚动到复核提示。
 
 ![在 PBS R27 中核对零件清单和单件三维预览](docs/images/sample.png)
 
@@ -20,7 +22,7 @@
 
 ## 第一次使用
 
-1. 在 [Releases](https://github.com/lift-897/PBS-R27/releases) 选择 `PBS_R27_Beta_x64.zip`。核对 `SHA256SUMS.txt` 后完整解压到本机可写的新文件夹。GitHub 自动生成的 Source code 压缩包只包含源码。
+1. 在 [本版发布页](https://github.com/lift-897/PBS-R27/releases/tag/v0.3.5-beta.2) 选择 `PBS_R27_Beta_x64.zip`。核对 `SHA256SUMS.txt` 后完整解压到本机可写的新文件夹。GitHub 自动生成的 Source code 压缩包只包含源码。
 2. 打开 `PBS R27` 目录，双击 **`PBS-Setup.exe`**。助手会检查运行库、试跑示例、验证桌面窗口，并在成功后打开软件。以后直接用 `PBS R27.exe`。本内测版程序未做代码签名，请仅使用可信来源的文件，遵守本机的安全策略。
 3. 在首页点「试用示例」，核对 **2 款、3 件**，点「自动排盘」应得到 **1 盘**。选择「导出可编辑工程」即可跑通基础流程，无需连接打印机。
 4. 换成自己的可信项目 ZIP。若包含原生装配，先点「读取总装」并选择顶层装配。检查数量、材料和待确认项，再点「一键分析」。

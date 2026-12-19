@@ -39,7 +39,7 @@
 按 **Win + I** 打开 Windows 设置，进入「系统 → 关于」，在「设备规格」里看[系统类型](https://support.microsoft.com/zh-cn/windows/experience/compatibility/32-bit-and-64-bit-windows-frequently-asked-questions)。本包适用于 **Windows 10 / 11、64 位操作系统、基于 x64 的处理器**。32 位系统无法使用此包，ARM 电脑未做兼容性验证。
 
 **2　准备安装位置**<br />
-从[发布页](https://github.com/lift-897/PBS-R27/releases/tag/v0.3.5-beta.1)下载 `PBS_R27_Beta_x64.zip`。程序解压后约占 1 GB，项目副本、网格和切片另占空间。建议先留出几 GB 空闲空间，大装配按实际大小增加。
+从[发布页](https://github.com/lift-897/PBS-R27/releases/tag/v0.3.5-beta.2)下载 `PBS_R27_Beta_x64.zip`。程序解压后约占 1 GB，项目副本、网格和切片另占空间。建议先留出几 GB 空闲空间，大装配按实际大小增加。
 
 **3　核对 Microsoft Visual C++ x64**<br />
 在「设置 → 应用 → 已安装的应用」中搜索 `Visual C++`。若缺少 v14 x64 运行库、只有 x86 或版本不确定，打开[微软官方下载表](https://learn.microsoft.com/zh-cn/cpp/windows/latest-supported-vc-redist?view=msvc-170)，找到 **X64** 一行。也可以[直接下载微软 x64 安装包](https://aka.ms/vc14/vc_redist.x64.exe)。
@@ -109,7 +109,7 @@ PBS R27 使用绿色版压缩包。把整个目录解压到本机后，就可以
 
 日常使用可直接打开右图的 `PBS R27.exe`。请保留整个目录和同级 DLL。
 
-![日常启动用的主程序。新版目录中另有配置助手。](images/exe.png)
+![日常启动用 PBS R27.exe。新版图标为银色字母桥，目录中另有配置助手。](images/exe.png)
 
 > **首次运行**　内测版未签名。仅使用来源可核实的软件包。遇到拦截请联系管理员核验。
 
@@ -335,7 +335,7 @@ H001 应显示 Ø2.5 → Ø3.4，另一孔保持原值。点「自动排盘」�
 
 先按[第 06 页](#p6)配置 Bambu Studio。生成上机文件时，无需先导出可编辑工程。
 
-![这次选择金色的「导出上机文件」。](images/ribbon.png)
+![这次选择右侧的「导出上机文件」。](images/ribbon.png)
 
 ![核对输出类型是 .gcode.3mf，再确认导出。](images/print.png)
 
@@ -420,15 +420,15 @@ H001 应显示 Ø2.5 → Ø3.4，另一孔保持原值。点「自动排盘」�
 ### 安装助手的执行步骤
 
 **1　核对来源和版本**<br />
-使用 Windows 10 / 11 x64。打开 [PBS R27 内测发布页](https://github.com/lift-897/PBS-R27/releases/tag/v0.3.5-beta.1)，下载 `PBS_R27_Beta_x64.zip` 和 `SHA256SUMS.txt`，核对 ZIP 的 SHA-256。若来源不明、校验不符或安全策略拦截，请停止并告知用户。
+使用 Windows 10 / 11 x64。打开 [PBS R27 内测发布页](https://github.com/lift-897/PBS-R27/releases/tag/v0.3.5-beta.2)，下载 `PBS_R27_Beta_x64.zip` 和 `SHA256SUMS.txt`，核对 ZIP 的 SHA-256。若来源不明、校验不符或安全策略拦截，请停止并告知用户。
 
-https://github.com/lift-897/PBS-R27/releases/tag/v0.3.5-beta.1
+https://github.com/lift-897/PBS-R27/releases/tag/v0.3.5-beta.2
 
 **2　完整解压后启动**<br />
 把 ZIP 解压到当前用户可写的新目录。进入 `PBS R27`，以普通用户身份运行 `PBS-Setup.exe --setup`，保留窗口并等待助手退出。缺少运行库时，先征得用户同意，再由助手打开微软安装向导。
 
 **3　读取本次报告**<br />
-比对进程退出码、开始及结束时间和模式，读取下方 UTF-8 文件。仅诊断时可运行 `PBS-Setup.exe --check`。异常时按[安装说明](https://github.com/lift-897/PBS-R27/blob/v0.3.5-beta.1/AI-SETUP.md)中的退出码排查。
+比对进程退出码、开始及结束时间和模式，读取下方 UTF-8 文件。仅诊断时可运行 `PBS-Setup.exe --check`。异常时按[安装说明](https://github.com/lift-897/PBS-R27/blob/v0.3.5-beta.2/AI-SETUP.md)中的退出码排查。
 
 `%LOCALAPPDATA%\SWPrintStudio\Setup\last-result.json`
 

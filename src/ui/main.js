@@ -137,23 +137,23 @@ function sketch(){
  const bore=(x,y,r)=>`M${x-r} ${y}a${r} ${r} 0 1 0 ${r*2} 0a${r} ${r} 0 1 0 ${-r*2} 0`;
  const metal=(id,colors)=>`<linearGradient id="${id}">${colors.map(([x,c])=>`<stop offset="${x}%" stop-color="${c}"/>`).join('')}</linearGradient>`;
  const defs=`<defs>
-   ${metal('bronze',[[0,'#88633b'],[10,'#dbb782'],[34,'#f0d3a6'],[55,'#c09258'],[76,'#e4be85'],[100,'#a9834d']])}
-   ${metal('graphite',[[0,'#444341'],[34,'#77756e'],[63,'#484743'],[100,'#5b554b']])}
-   ${metal('bevel',[[0,'#72542f'],[6,'#c89b60'],[45,'#936632'],[50,'#ffdfa7'],[56,'#6f512f'],[100,'#53391b']])}
-   ${metal('pin',[[0,'#6d461e'],[17,'#da9744'],[34,'#ffe4ae'],[62,'#c9904c'],[100,'#563516']])}
-   <pattern id="lattice" width="52" height="26" patternUnits="userSpaceOnUse"><path d="M0 0L52 26M0 26L52 0" stroke="#a78957" opacity=".3" stroke-width=".6"/></pattern>
+   ${metal('jade',[[0,'#2b8775'],[10,'#79d9be'],[34,'#bcf7e4'],[55,'#4fb497'],[76,'#81dec2'],[100,'#398f7d']])}
+   ${metal('graphite',[[0,'#36484d'],[34,'#889fa5'],[63,'#465d63'],[100,'#607980']])}
+   ${metal('bevel',[[0,'#1b5d51'],[6,'#48b696'],[45,'#297767'],[50,'#b1f6e0'],[56,'#1d6d5b'],[100,'#144c43']])}
+   ${metal('pin',[[0,'#516a70'],[17,'#acc6cc'],[34,'#effcfc'],[62,'#91aeb8'],[100,'#344d54']])}
+   <pattern id="lattice" width="52" height="26" patternUnits="userSpaceOnUse"><path d="M0 0L52 26M0 26L52 0" stroke="#65b19f" opacity=".3" stroke-width=".6"/></pattern>
    <radialGradient id="falloff"><stop offset="40%" stop-color="white"/><stop offset="100%" stop-color="white" stop-opacity="0"/></radialGradient>
    <mask id="fade"><rect width="460" height="300" fill="url(#falloff)"/></mask>
    <path id="plateShape" fill-rule="evenodd" d="${outline+windowCut+pins.map(([x,y])=>bore(x,y,8)).join('')}"/>
  </defs>`;
  function plate(y,top){
-  const rim=top?'#ffe1ac':'#aaa598';
-  const side=top?'url(#bevel)':'#302f2c';
+  const rim=top?'#abf6dd':'#a1b4b8';
+  const side=top?'url(#bevel)':'#1e3439';
   return `<g transform="translate(230 ${y})">
-    ${[12,9,6,3].map(z=>`<use href="#plateShape" transform="translate(0 ${z}) ${plane}" fill="${side}" stroke="${z===12?rim:top?'#614525':'#24221f'}" stroke-width=".75"/>`).join('')}
+    ${[12,9,6,3].map(z=>`<use href="#plateShape" transform="translate(0 ${z}) ${plane}" fill="${side}" stroke="${z===12?rim:top?'#194c43':'#14252a'}" stroke-width=".75"/>`).join('')}
     <g transform="${plane}">
-      <use href="#plateShape" fill="url(#${top?'bronze':'graphite'})" stroke="${rim}" stroke-width="1.5"/>
-      <path d="${windowCut}" fill="none" stroke="${top?'#846336':'#373631'}" stroke-width="2"/>
+      <use href="#plateShape" fill="url(#${top?'jade':'graphite'})" stroke="${rim}" stroke-width="1.5"/>
+      <path d="${windowCut}" fill="none" stroke="${top?'#21614f':'#2a3c44'}" stroke-width="2"/>
       ${pins.map(([x,v])=>`<circle cx="${x}" cy="${v}" r="11" stroke="${rim}" fill="none" stroke-width="1.2"/>`).join('')}
     </g>
    </g>`
@@ -161,11 +161,11 @@ function sketch(){
  const supports=pins.map(([u,v])=>{
   const x=230+.94*(u-v),y=194+.438*(u+v);
   return `<g transform="translate(${x} ${y})">
-   <path d="M0 -99V0" stroke="#f2cd88" opacity=".85" stroke-dasharray="4 4"/>
-   <ellipse cy="1" rx="12" ry="6" fill="#201e18" stroke="#c5a16e"/>
-   <path d="M-9 -54V-1Q0 8 9 -1V-54" stroke="#b4854c" stroke-width=".75" fill="url(#pin)"/>
-   <ellipse cy="-54" rx="9" ry="4.6" fill="#e1b97e" stroke="#ffdda7"/>
-   <ellipse cy="-54" rx="4" ry="2.2" fill="#594025"/>
+   <path d="M0 -99V0" stroke="#a3f7dd" opacity=".85" stroke-dasharray="4 4"/>
+   <ellipse cy="1" rx="12" ry="6" fill="#122327" stroke="#8db4ba"/>
+   <path d="M-9 -54V-1Q0 8 9 -1V-54" stroke="#86a5ae" stroke-width=".75" fill="url(#pin)"/>
+   <ellipse cy="-54" rx="9" ry="4.6" fill="#c2dce1" stroke="#e8fffc"/>
+   <ellipse cy="-54" rx="4" ry="2.2" fill="#3e575d"/>
   </g>`
  }).join('');
  return `<svg class="assembly" viewBox="0 0 460 300" fill="none" role="img" aria-label="安装板和支承柱的分解图">
@@ -419,9 +419,13 @@ function focusHole(id,scroll,pass=false){
   if(on){
    const h=part.geo.holes.find(h=>h.id===id);
    info.innerHTML=note('目标 '+holeSize(h,h.delta||0)+' mm · '+h.note+(h.wall!=null?'　原孔口余边约 '+num(h.wall)+' mm':''),h.kind==='insert'||!h.editable);
-   if(scroll)el.scrollIntoView({block:'nearest'})
   }
  });
+ // Reveal the selected hole and its warning after the previous note collapses.
+ if(!pass){
+  if(scroll)$('details').querySelector('.hole.active')?.scrollIntoView({block:'nearest'});
+  $('info'+id)?.scrollIntoView({block:'nearest'})
+ }
  if(!pass&&!scroll&&!changedMode)view?.highlight(id)
 }
 function applyHoles(ps,yes){
