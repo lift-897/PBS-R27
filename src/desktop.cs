@@ -15,7 +15,7 @@ using Microsoft.Web.WebView2.WinForms;
 [assembly: System.Reflection.AssemblyTitle(SWPrintStudio.Program.Product)]
 [assembly: System.Reflection.AssemblyProduct(SWPrintStudio.Program.Product)]
 [assembly: System.Reflection.AssemblyDescription("Print Bridge for SOLIDWORKS")]
-[assembly: System.Reflection.AssemblyFileVersion("0.3.5.0")]
+[assembly: System.Reflection.AssemblyFileVersion("0.4.0.0")]
 
 namespace SWPrintStudio
 {

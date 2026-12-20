@@ -16,6 +16,11 @@ def require(ok,msg):
  if not ok:raise ValueError(msg)
 def needs_analysis(part):
  return not part.get('geo') or bool(part.get('error'))
+def cut_edits(part):
+ return [[h['id'],h.get('delta') or 0,h.get('target')] for h in part['geo']['holes']
+         if h.get('delta') or h.get('target') is not None]
+def file_digest(path):
+ with path.open('rb') as f:return hashlib.file_digest(f,'sha256').hexdigest()
 def safe(base,p):
  p=Path(p).resolve()
  require(p.is_relative_to(base.resolve()) and p!=base.resolve(),'任务路径无效')
@@ -40,7 +45,7 @@ def result_name(s):
 def newname():
  return time.strftime('%Y%m%d-%H%M%S')+'-'+secrets.token_hex(3)
 def base_config():
- return dict(machine='H2D',nozzle=2,pattern='inherit',gap=20,price=100)
+ return dict(machine='H2D',nozzle=2,pattern='inherit',gap=20,price=100,nest=True)
 def hole_key(h):
  # Do not attach an earlier compensation to a different bore after re-indexing.
  def rounded(values):return tuple(round(float(v),4) for v in values)
@@ -91,12 +96,31 @@ class Engine:
   self.p=None;self.task=None;self.status={'busy':False,'error':'','msg':'','op':'','rev':0}
   self.lock=threading.RLock();self.sw=cad_present();self.preview_lock=threading.Lock()
   self.result=None;self.plates=None;self.items=None
+  self.tool_result=None;self.pending_cut=None;self.mass=None
  def progress(self,m):
   self.status['msg']=str(m)
- def template(self,m):
+ def base_template(self,m):
   return DATA/(m+'.json') if m in self.pref['custom'] and (DATA/(m+'.json')).is_file() else ROOT/'templates'/(m+'.json')
- def profile(self,m):
-  cfg=read(self.template(m))
+ def template(self,m):
+  base=self.base_template(m)
+  if not self.p or m!=self.p['settings']['machine'] or not self.p.get('stock'):return base
+  c=self.p['stock']
+  path=safe(self.task,self.task/('filament-'+m+'.json'))
+  require(c.get('base')==file_digest(base) and c.get('nozzle')==self.p['settings']['nozzle']
+          and path.is_file() and file_digest(path)==c.get('digest'),'耗材预设或基础模板已改变，请重新选择耗材。')
+  return path
+ def choose_stock(self,ident):
+  import filaments
+  opt=self.p['settings'];m=opt['machine'];n=opt['nozzle']
+  require(isinstance(ident,str),'请选择耗材预设。')
+  if ident:
+   base=self.base_template(m)
+   path=filaments.resolve(base,m,n,self.pref.get('studio'),ident,safe(self.task,self.task/('filament-'+m+'.json')))
+   self.p['stock']=dict(id=ident,nozzle=n,base=file_digest(base),digest=file_digest(path))
+  else:self.p.pop('stock',None)
+  self.reset_layout()
+ def profile(self,m,base=False):
+  cfg=read(self.base_template(m) if base else self.template(m))
   return dict(name=self.pref['custom'].get(m,'内置参考工程'),material=cfg['filament_settings_id'][0].split('@')[0].strip(),nozzles=cfg['nozzle_diameter'],bed=cfg['curr_bed_type'],layer=cfg['layer_height'],infill=int(float(str(cfg['sparse_infill_density']).strip('%'))),pattern=cfg['sparse_infill_pattern'],support=cfg.get('support_type','') if cfg.get('enable_support')=='1' else '关闭',tower=cfg.get('enable_prime_tower')=='1',comp=float(cfg.get('xy_hole_compensation',0)),circle=cfg.get('enable_circle_compensation')=='1')
  def history(self):
   rows=[]
@@ -106,16 +130,26 @@ class Engine:
    except Exception:continue
   return rows
  def state(self):
-  return dict(job=self.p,plates=self.plates,result=self.result,history=self.history(),sw=self.sw,pref=self.pref,profiles={m:self.profile(m) for m in ('H2D','H2S')})
+  profiles={m:self.profile(m,True) for m in ('H2D','H2S')}
+  materials=[];issue=''
+  if self.p:
+   import filaments
+   opt=self.p['settings'];m=opt['machine']
+   try:
+    materials=filaments.catalog(self.base_template(m),m,opt['nozzle'],self.pref.get('studio'))
+    profiles[m]=self.profile(m)
+   except (OSError,ValueError,TypeError,KeyError,IndexError) as exc:
+    issue=str(exc)[:160]
+  return dict(job=self.p,plates=self.plates,result=self.result,toolResult=self.tool_result,history=self.history(),sw=self.sw,pref=self.pref,profiles=profiles,materials=materials,materialIssue=issue,mass=self.mass)
  def reset_layout(self):
-  self.items=None;self.plates=None;self.result=None;self.originals={}
+  self.items=None;self.plates=None;self.result=None;self.originals={};self.mass=None
  def persist(self):
   if self.p:save(self.task/'job.json',self.p)
  def prepare(self,p,task):
   p['recommendedFaceDefault']=True
   for pt in p['parts']:
    require(re.fullmatch('[a-zA-Z0-9_-]+',pt['id']),'零件标识无效')
-   pt.update(selected=pt['state']=='print',infill=self.profile(p['settings']['machine'])['infill'],support='inherit',orientation='auto')
+   pt.update(selected=pt['state']=='print',infill=self.profile(p['settings']['machine'],True)['infill'],support='inherit',orientation='auto')
   self.p=p;self.task=task;self.reset_layout()
   self.analyze([pt for pt in p['parts'] if pt['selected'] and pt.get('path')])
  def load(self,source,name):
@@ -136,7 +170,7 @@ class Engine:
    if not p.get('path'):p['error']=p.get('blocked') or p.get('error') or reason
  def analyze(self,parts,force=False):
   if not parts:return
-  import geo
+  import geo,recovery
   total=len(parts)
   for n,pt in enumerate(parts):
    old=pt.get('geo') or {}
@@ -146,23 +180,27 @@ class Engine:
     target=self.mesh(pt)
     if (not force and old and not pt.get('error') and pt.get('geo_version')==geo.GEO_VERSION
         and pt.get('faces') and target.is_file()):continue
+    pt.pop('bodyCount',None)
     report('读取几何')
     require(bool(pt.get('path')),'须先使用 SOLIDWORKS 转换此零件')
     src=safe(self.task,pt['path'])
     target.parent.mkdir(parents=True,exist_ok=True)
     faces={}
     def measure(mesh):
+     recovery.check_mesh(pt,src,mesh)
      report('核对六面接触范围')
      try:faces['faces']=layout.mesh_faces(mesh)
      except Exception as exc:faces['faceError']=str(exc) or '无法计算外侧支承面'
     result=geo.scan(src,target,label=pt['name'],progress=report,inspect_mesh=measure)
     carry_holes(old,result)
+    if pt.get('recovery',{}).get('warning'):result['warnings'].append(pt['recovery']['warning'])
     with target.open('rb') as raw:pt['signature']=hashlib.file_digest(raw,'sha256').hexdigest()
     pt['geo']=result;pt.pop('error',None)
     pt['geo_version']=geo.GEO_VERSION
     pt.pop('faceError',None);pt.pop('faces',None);pt.update(faces)
    except Exception as exc:
     pt['error']=str(exc) or type(exc).__name__
+    recovery.mark(pt,exc)
   seen={}
   for pt in self.p['parts']:
    pt.pop('similar',None)
@@ -170,6 +208,64 @@ class Engine:
     pt['similar']=seen.setdefault(pt['signature'],pt['id'])
  def mesh(self,part):
   return safe(self.task,self.task/'mesh'/(part['id']+'.stl'))
+ def cut_path(self,key,token):
+  require(self.task and self.task.name==key and re.fullmatch(r'[0-9a-f]{24}',token),'镂空预览已失效')
+  return safe(self.task,self.task/'cuts'/(token+'.stl'))
+ def checked_cut(self,pt,cut):
+  require(cut.get('signature')==pt.get('signature') and cut['edits']==cut_edits(pt),
+          '几何或孔径已改变，请重新计算镂空或取消镂空。')
+  mesh=self.cut_path(self.p['key'],cut['token'])
+  require(mesh.is_file() and file_digest(mesh)==cut['digest'],'镂空网格缺失或已变化，请重新计算。')
+  return mesh
+ def cut_action(self,op,pt,d):
+  import geo
+  if op=='cutClear':
+   pt.pop('cut',None);pt.pop('plan_error',None);self.reset_layout();return
+  require(not needs_analysis(pt),'请先完成零件分析')
+  key=self.p['key']
+  if op=='cutApply':
+   c=self.pending_cut
+   require(c and c['part']==pt['id'] and c['key']==key and c['token']==d.get('token'),'请重新预览镂空')
+   self.checked_cut(pt,c)
+   pt['cut']=c;self.pending_cut=None;pt.pop('plan_error',None);self.reset_layout()
+   return
+  require(isinstance(d.get('config'),dict),'请设置镂空参数')
+  source=safe(self.task,pt['path'])
+  require(source.suffix.lower() in ('.stp','.step'),'仅支持 STEP 或已转换成 STEP 的单实体板件')
+  if self.pending_cut and self.pending_cut['key']==key:
+   self.cut_path(key,self.pending_cut['token']).unlink(missing_ok=True)
+  self.pending_cut=None
+  token=secrets.token_hex(12);dest=self.cut_path(key,token)
+  changes=[h for h in pt['geo']['holes'] if h.get('delta') or h.get('target') is not None]
+  data=geo.apply(source,dest,changes,label=pt['name'],cutouts=d['config'],progress=self.progress)
+  report=data['cutouts']
+  report['warnings']=list(dict.fromkeys(report.get('warnings',[])+data['warnings']))
+  candidate=dict(part=pt['id'],key=key,token=token,signature=pt['signature'],edits=cut_edits(pt),
+                 digest=file_digest(dest),report=report,faces=layout.faces(dest))
+  json.dumps(candidate,ensure_ascii=False,allow_nan=False)
+  self.pending_cut=self.tool_result=candidate
+ def tools(self,op,d):
+  require(self.p and self.p['key']==d.get('key'),'任务已切换')
+  if op in ('recover','handoff'):
+   import recovery
+   if op=='recover':recovery.recover(self,d)
+   else:self.tool_result=recovery.handoff(self,d)
+   return
+  if op=='guard':
+   import spaghetti
+   require(self.plates and self.items,'当前排盘已失效，请重新排盘')
+   spaghetti.apply(self.plates,d.get('guardIds',[]))
+   self.result=None;self.mass=None;return
+  pt=next((a for a in self.p['parts'] if a['id']==d.get('id')),None)
+  require(pt,'未找到零件')
+  if op=='risk':
+   import spaghetti
+   require(not needs_analysis(pt),'请先完成零件分析')
+   opt=self.p['settings'];m=opt['machine'];probe=pt
+   if pt.get('cut'):
+    self.checked_cut(pt,pt['cut']);probe=dict(pt,faces=pt['cut']['faces'])
+   self.tool_result=spaghetti.preview(probe,self.template(m),m,opt['nozzle'])
+  else:self.cut_action(op,pt,d)
  def preview(self,key,ident,image):
   # Capture the task before loading the file so a late response cannot use another job.
   task,job=self.task,self.p
@@ -212,12 +308,22 @@ class Engine:
    a.update(selected=bool(t['selected']),qty=q,infill=f,support=t['support'],orientation=t['orientation'])
   opt=d.get('settings',self.p['settings'])
   require(opt['machine'] in ('H2D','H2S') and int(opt['nozzle']) in (1,2),'无效机型')
-  self.p['settings']=dict(machine=opt['machine'],nozzle=int(opt['nozzle']) if opt['machine']=='H2D' else 1,gap=float(opt['gap']),pattern=opt['pattern'],price=max(0,min(float(opt['price']),99999)))
+  if any(self.p['settings'][k]!=opt[k] for k in ('machine','nozzle')):self.p.pop('stock',None)
+  self.p['settings']=dict(machine=opt['machine'],nozzle=int(opt['nozzle']) if opt['machine']=='H2D' else 1,gap=float(opt['gap']),pattern=opt['pattern'],nest=opt.get('nest',True) is not False,price=max(0,min(float(opt['price']),99999)))
   for h,value,target in edits:
    h['delta']=value
    if target is None:h.pop('target',None)
    else:h['target']=target
   if prev!=json.dumps(self.p,sort_keys=True):self.reset_layout()
+ def pack(self,jobs):
+  opt=self.p['settings'];m=opt['machine']
+  cfg=read(self.template(m))
+  try:
+   brim=0 if cfg.get('brim_type')=='no_brim' else float(cfg.get('brim_width',5))
+   reserve=max(0,2*(brim+float(cfg.get('brim_object_gap',.1)))+2)
+  except (ValueError,TypeError):reserve=math.inf
+  enabled=bool(opt.get('nest',True)) and cfg.get('print_sequence')=='by layer'
+  return layout.arrange(jobs,m,opt['nozzle'],opt['gap'],nest=enabled,reserve=reserve)
  def plan(self):
   import geo
   opt=self.p['settings'];m=opt['machine'];pr=self.profile(m)
@@ -243,12 +349,17 @@ class Engine:
    if p.get('qty_source')=='文件':warnings.append(p['name']+' 用量来自文件清单，请确认实际数量。')
    if p['geo']['warnings']:warnings.extend([p['name']+' · '+w for w in p['geo']['warnings']])
    changes=changes_by_id[p['id']]
-   if changes:
+   if p.get('cut'):
+    orig=self.checked_cut(p,p['cut'])
+    report=p['cut']['report']
+    warnings.append(p['name']+' 已镂空 '+str(report['count'])+' 孔，需核对承载、配合与打印方向。')
+    warnings.extend(p['name']+' · '+w for w in report.get('warnings',[]))
+   elif changes:
     orig=dest/(p['id']+'_plus.stl')
     r=geo.apply(safe(self.task,p['path']),orig,changes,label=p['name'])
     warnings.extend(p['name']+' · '+w for w in r.get('warnings',[]))
    if any(h['kind'] in ('blind','special','insert') for h in p['geo']['holes']):warnings.append(p['name']+' 包含预孔、盲孔或特殊孔，请核对配合。')
-   contact[p['id']]=layout.faces(orig) if changes else p.get('faces') or layout.faces(orig)
+   contact[p['id']]=layout.faces(orig) if changes or p.get('cut') else p.get('faces') or layout.faces(orig)
    self.originals[p['id']]=orig
    ready=dest/(p['id']+'.stl')
    size,face=layout.pose(orig,p['orientation'],ready,contacts=contact[p['id']],build_limits=layout.limits(m,opt['nozzle']))
@@ -283,7 +394,7 @@ class Engine:
    except Exception as exc:failed(p,exc)
   if needs_manual():return
   self.progress('计算排盘位置与喷嘴有效范围')
-  trays=layout.arrange(jobs,m,opt['nozzle'],opt['gap'])
+  trays=self.pack(jobs)
   shapes=set();by_id={p['id']:p for p in parts}
   for tray in trays:
    for p in tray:
@@ -302,6 +413,8 @@ class Engine:
   self.plates=dict(trays=trays,faces=contact,limits=layout.limits(m,opt['nozzle']),warnings=list(dict.fromkeys(warnings)))
   self._orientation_warnings()
  def _orientation_warnings(self):
+  self.mass=None
+  self.plates['nested']=sum(bool(it.get('nestedIn')) for tray in self.items for it in tray)
   # Stop warning about a fallback once all its copies have been placed by hand.
   automatic={i['part']:layout.opposite(i['face']) for tray in self.items for i in tray if not i.get('manual')}
   messages=[]
@@ -317,6 +430,9 @@ class Engine:
   stale=set(self.plates.get('orientationWarnings',[]))
   self.plates['warnings']=[w for w in self.plates['warnings'] if w not in stale]+messages
   self.plates['orientationWarnings']=messages
+  import spaghetti
+  opt=self.p['settings'];m=opt['machine']
+  self.plates['risks']=spaghetti.assess(self.plates,self.template(m),m,opt['nozzle'])
  def rotate(self,d):
   face=d.get('face')
   require(face in ('Z','X','Y','-Z','-X','-Y','auto'),'朝向无效')
@@ -348,7 +464,7 @@ class Engine:
      if item is target:new.update(size=size,face=axis,rotation=angles,mesh=dst.stem,path=str(dst),manual=True)
      jobs.append(new)
    self.progress('检查尺寸、间距与喷嘴范围')
-   trays=layout.reuse(jobs,self.items,*args) or layout.arrange(jobs,*args)
+   trays=layout.reuse(jobs,self.items,*args) or self.pack(jobs)
    require(len(jobs)==sum(map(len,trays)) and not any(i['turn'] for t in trays for i in t),'朝向校验失败')
   except Exception:
    dst.unlink(missing_ok=True)
@@ -385,6 +501,12 @@ class Engine:
    def notice(s):self.progress(f'第 {i} / {len(self.items)} 盘 · '+s)
    settings['prefix']=f'{m}_N{noz}_Plate_{i:02d}'
    stat=slicer.export(self.template(m),m,noz,items,settings,folder,notice)
+   if stat.get('sliced'):
+    import weighing
+    output=next(f for f in stat['files'] if f.endswith('.gcode.3mf'))
+    stat['mass']=weighing.from_file(folder/output,items,read(self.template(m)),stat)
+    w=stat['mass']
+    if w['net'] is not None:lines.append(f"第 {i} 盘 · 成品约 {w['net']:.2f} g，支撑 {w['support']:.2f} g，其余耗材 {w['other']:.2f} g")
    stats.append(stat)
    lines.append(f"第 {i} 盘  共 {len(items)} 件  "+(f"{stat['grams']:.2f} g   {round(stat['seconds']/60)} 分钟" if stat['sliced'] else '可编辑工程' if stat['files'] else '未通过切片校验，未输出上机文件'))
    for it in items:
@@ -392,13 +514,27 @@ class Engine:
     delta=[h for h in p['geo']['holes'] if h.get('delta') or h.get('target') is not None]
     cnt='，'.join(h['id'].split('-')[0]+(f" Ø{h['d']} → Ø{h['target']}" if h.get('target') is not None else ' +'+str(h['delta'])) for h in delta) or '无'
     lines.append(f"  {it['name']}   材质 {p.get('material') or '未标注'}   填充 {it['infill']}%   支撑 {it['support']}   扩孔 mm  {cnt}   基准 {it['face']}   XYZ 角度 {it['rotation']}")
+    if p.get('cut'):
+     rep=p['cut']['report']
+     lines.append(f"    镂空 {rep['count']} 孔，去除体积约 {rep['removedPct']:.1f}%，留边 {rep['margin']} mm，间隔 {rep['gap']} mm")
+    risk=self.plates.get('risks',{}).get(it['part'],{})
+    if risk.get('enabled'):lines.append('    已采用防炒面建议：'+'，'.join(risk['changes']))
    lines.extend(stat['warnings']);lines.append('')
    (folder/'打印任务.txt').write_text('\n'.join(lines+self.plates['warnings']),'utf-8-sig')
   save(folder/'核对记录.json',dict(mode=mode,settings=opt,profile=self.profile(m),stats=stats,manual=pending,trays=[[{k:v for k,v in it.items() if k!='path'} for it in tray] for tray in self.items],parts=[{k:v for k,v in p.items() if k not in ('path','signature')} for p in self.p['parts'] if p.get('selected')]))
+  if stats and all(s.get('mass') for s in stats):self.mass=weighing.combine(self,[s['mass'] for s in stats])
   self.p['lastOutput']=str(folder)
  def action(self,op,d):
+  self.tool_result=None
   self.sync(d)
-  if op=='sample':self.load(ROOT/'sample.zip','示例 · 电子板安装组件')
+  if op in ('stock','weigh'):
+   require(self.p and self.p['key']==d.get('key'),'请先打开任务。')
+   if op=='stock':self.choose_stock(d.get('materialId'))
+   else:
+    import weighing
+    self.mass=weighing.slice_report(self) if d.get('slice') else weighing.estimate(self)
+  elif op in ('cutPreview','cutApply','cutClear','recover','handoff','guard','risk'):self.tools(op,d)
+  elif op=='sample':self.load(ROOT/'sample.zip','示例 · 电子板安装组件')
   elif op=='import':
    path=Path(d['path']).resolve()
    require(path.exists(),'找不到导入文件')
@@ -415,6 +551,9 @@ class Engine:
      if pt.get('orientation','Z')=='Z':pt['orientation']='auto'
     p['recommendedFaceDefault']=True
    if any('material_source' not in item for item in p['parts']):importer.enrich(task,p['parts'])
+   import recovery
+   for pt in p['parts']:
+    if pt.get('error'):recovery.mark(pt,pt['error'])
    self.p=p;self.task=task;self.reset_layout()
    self.analyze([pt for pt in p['parts'] if pt.get('geo') and pt.get('path') and not pt.get('error')])
   elif op=='home':
@@ -425,7 +564,7 @@ class Engine:
    root=d['root'];require(root in self.p['roots'] and d.get('trust'),'请确认可信的总装文件')
    sub=importer.native(self.task,root,self.progress)
    require(sub['parts'],'未读取到实例')
-   self.prepare(dict(sub,name=self.p['name'],key=self.p['key'],settings=self.p['settings']),self.task)
+   self.prepare(dict(sub,name=self.p['name'],key=self.p['key'],settings=self.p['settings'],stock=self.p.get('stock')),self.task)
   elif op=='prepare3d':
    require(self.p and d.get('key')==self.p['key'],'任务已切换')
    current=next((p for p in self.p['parts'] if p['id']==d.get('id')),None)
@@ -467,6 +606,7 @@ class Engine:
     require(all(k in cfg for k in ['curr_bed_type','layer_height','sparse_infill_density','sparse_infill_pattern']),'模板参数不完整')
     float(str(cfg['sparse_infill_density']).strip('%'));float(cfg.get('xy_hole_compensation',0))
     save(DATA/(m+'.json'),cfg);self.pref['custom'][m]=f.name
+   if self.p and self.p['settings']['machine']==m:self.p.pop('stock',None)
    self.reset_layout();save(self.db,self.pref)
   elif op in ('out','studio'):
    f=Path(d['path']).resolve()
@@ -480,7 +620,7 @@ class Engine:
   def run():
    try:
     self.action(op,d)
-    if not (op=='open' and d.get('startup')):self.persist()
+    if op not in ('risk','cutPreview') and not (op=='open' and d.get('startup')):self.persist()
    except Exception as e:
     self.status['error']=str(e)[:450] or '处理失败，请查看日志'
     with (DATA/'studio.log').open('a',encoding='utf8') as log:traceback.print_exc(file=log)

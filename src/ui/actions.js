@@ -23,14 +23,16 @@ function analysisDialog(planAfter,retry=false){
  const list=rows.map((p,i)=>{
   const detail=failureOf(p)||p.blocked||(p.path?'待检查':'需 SW 转换');
   return '<li><button type="button" class="findPart" data-index="'+i+'" title="在清单中定位"><span>'+esc(p.name)+'</span><small>定位 ↗</small></button>'+
-   '<small class="'+(failureOf(p)||p.blocked?'err':'')+'">'+esc(detail)+'</small></li>'
+   '<small class="'+(failureOf(p)||p.blocked?'err':'')+'">'+esc(detail)+'</small>'+repairButtons(p)+'</li>'
  }).join('');
  const notice=native?note('其中 '+native+' 款需要本机 SOLIDWORKS 转换，文件可能含宏。点击「'+cta+'」即确认文件来源可信。'):'';
  const skipLabel=!left?'全部转待手动':planAfter?'忽略失败并继续排盘':pending.length?'忽略失败并继续分析':'忽略失败并继续';
  const hint='跳过后，'+failed.length+' 款失败件将取消勾选，保留在「待手动」中。'+(!left?'本次没有可排盘的零件。':pending.length?'其余 '+pending.length+' 款仍需完成分析。':planAfter?'继续排盘 '+left+' 款。':'其余 '+left+' 款可继续操作。');
  modal(title,'<p>'+info+'</p><ul class="pendingList" aria-label="待分析零件">'+list+'</ul>'+
-  (failed.length?note(hint,false):'')+notice,
+  (failed.length>1?btn('handFailed','将这 '+failed.length+' 款失败件送到 Bambu Studio ↗','flat'):'')+(failed.length?note(hint,false):'')+notice,
   cta,()=>planOnly?run('plan'):run('analyze',{trust:native>0},planAfter));
+ bindRepairs($('modal'),planAfter);
+ bind('handFailed',()=>handoff(failed.map(p=>p.id)));
  if(failed.length){
   $('yes').parentElement.insertAdjacentHTML('afterbegin',btn('passedOnly',skipLabel,'soft'));
   bind('passedOnly',()=>{
@@ -69,16 +71,16 @@ function prefs(){
  modal(document.querySelector('.brand-name').textContent+' · 打印与本机设置','<div class="row"><b>'+machine+' 模板</b><div class="value">'+esc(pr.name)+'</div>'+btn('replace','载入 3MF')+btn('restore','恢复')+'</div>'+
  note([pr.material,pr.bed,'层高 '+pr.layer,'模板填充 '+pr.infill+'% '+pr.pattern,'擦料塔 '+(pr.tower?'开':'关'),'支撑 '+pr.support].join(' · '),false)+
  '<small>导入可信的 Bambu Studio 全局工程设置。使用第一种耗材；旧模型、原有对象覆盖和旧排布不带入。当前支持 0.4 mm 标准打印范围和按层打印。</small>'+
- (job?'<div class="fields">'+label('填充图案','pattern',patterns,job.settings.pattern)+range('最小间距 mm','gap',job.settings.gap,10,45)+range('材料单价 元/kg','price',job.settings.price,0,99999)+'</div>':'')+
+ (job?'<div class="fields">'+label('填充图案','pattern',patterns,job.settings.pattern)+range('最小间距 mm','gap',job.settings.gap,10,45)+range('材料单价 元/kg','price',job.settings.price,0,99999)+'</div><label class="nestControl"><input type="checkbox" id="enableNest" '+(job.settings.nest===false?'':'checked')+'> 利用通孔和开口区域套排小件</label><small>校验整个零件的垂直投影，保留最小间距。请在切片后复核支撑和 Brim。</small>':'')+
  '<div class="line"></div><div class="row"><b>输出目录</b><div class="value">'+esc(p.out)+'</div>'+btn('pickout','选择')+'</div><div class="row"><b>切片程序</b><div class="value">'+esc(p.studio||'未找到，请指定 bambu-studio.exe')+'</div>'+btn('pickapp','选择')+'</div><small>每次导出创建独立文件夹。任务副本保存在本机 %LOCALAPPDATA%\\SWPrintStudio\\jobs。请定期清理不再使用的任务。</small>',
  job?'保存设置':'完成',()=>{if(!job)return;for(let k of ['gap','price'])if(!$(k).value||!$(k).checkValidity()){$(k).reportValidity();return false}
- Object.assign(job.settings,{pattern:$('pattern').value,gap:+$('gap').value,price:+$('price').value});changed();run('save')});
+ Object.assign(job.settings,{nest:$('enableNest').checked,pattern:$('pattern').value,gap:+$('gap').value,price:+$('price').value});changed();run('save')});
  bind('pickout',()=>pick('out'));bind('pickapp',()=>pick('studio'));bind('replace',()=>pick('template'));bind('restore',()=>run('restore',{machine}))
 }
 function results(){
  const r=state.result, all=r.stats,sec=all.reduce((s,a)=>s+a.seconds,0),g=all.reduce((s,a)=>s+a.grams,0),good=all.filter(a=>a.sliced).length;
  const heading=r.mode==='project'?'可编辑工程已导出 · '+all.length+' 盘':good===all.length?'上机文件已导出 · '+good+' 盘':'切片通过 '+good+' / '+all.length+' 盘';
- modal(heading,(good?'<p><b>已切片合计　'+g.toFixed(2)+' g　·　'+Math.floor(sec/3600)+' 小时 '+Math.round(sec%3600/60)+' 分</b><br>按设定材料单价约 ¥'+(g*job.settings.price/1000).toFixed(2)+'</p>':'')+
+ modal(heading,(state.mass?.mode==='sliced'?massCards(state.mass):'')+(good?'<p><b>已切片合计　'+g.toFixed(2)+' g　·　'+Math.floor(sec/3600)+' 小时 '+Math.round(sec%3600/60)+' 分</b><br>按设定材料单价约 ¥'+(g*job.settings.price/1000).toFixed(2)+'</p>':'')+
  all.map((a,i)=>'<h3>第 '+(i+1)+' 盘　'+(a.sliced?'切片已校验':a.files.length?'可编辑工程':'未生成上机文件')+'</h3>'+(a.files.length?note(a.files.join('　'),false):'')+a.warnings.map(w=>note(w)).join('')).join('')+
  '<p>'+esc(r.path)+'</p>'+note('没有发送给打印机。正式打印前请检查零件数量、实际喷嘴、耗材、支撑和第一层。',false),'打开输出目录',()=>openDir(r.path))
 }
@@ -89,9 +91,10 @@ function exportCheck(mode){
  if(!state.plates)return;
  modal((print?'导出上机文件':'导出可编辑工程')+' · '+state.plates.trays.length+' 盘','<p>'+esc(m+'  ·  '+(m==='H2D'?(n===1?'左':'右'):'单')+'喷嘴  ·  '+t.material+'  ·  '+(print?'.gcode.3mf':'.3mf'))+'</p>'+
  note(print?'调用本机 Bambu Studio 切片。仅输出校验通过的上机文件，不发送到打印机。':'保留模型、摆放及逐件参数，可在 Bambu Studio 继续编辑。此文件需要切片后才能上机。',false)+
- note('擦料塔保持模板的「'+(t.tower?'开启':'关闭')+'」设置。除喷嘴映射、对象填充和支撑外，沿用模板全局参数。',false)+
+ note('擦料塔保持模板的「'+(t.tower?'开启':'关闭')+'」设置。沿用模板全局参数，按所选喷嘴、逐件填充、支撑和已确认的防炒面调整导出。',false)+
+ guardExportNote()+
  (warnings().length?'<div style="max-height:160px;overflow:auto">'+warnings().map(w=>note(w)).join('')+'</div>':'')+
- '<p class="muted">输出至 '+esc(state.pref.out)+'</p><label><input type="checkbox" id="confirmed"> 我已核对打印件数量、朝向、孔补偿和喷嘴</label>','开始导出',()=>{
+ '<p class="muted">输出至 '+esc(state.pref.out)+'</p><label><input type="checkbox" id="confirmed"> 我已核对打印件数量、朝向、孔补偿、耗材和喷嘴</label>','开始导出',()=>{
  if(!$('confirmed').checked){$('confirmed').focus();return false}run('export',{mode})})
 }
 function pick(type){
@@ -119,7 +122,7 @@ bind('native',native);bind('read',()=>checkSelection(false));bind('result',resul
 bind('top',()=>view?.top());bind('reset',()=>view?.reset());bind('plan',()=>checkSelection(true));bind('projectExport',()=>exportCheck('project'));bind('printExport',()=>exportCheck('print'));
 bind('notices',()=>modal('核对提示',warnings().map(w=>note(w)).join('')||note('没有其他识别异常。请确认数量与孔的用途。',false)));
 window.allowClose=()=>{if(locked){msg('任务运行中，请等待当前操作完成。');return false}if(dirty){msg('有未保存设置，已开始保存。完成后请再次关闭。');run('save');return false}return true};
-window.addEventListener('keydown',e=>{if(e.key==='Escape'&&pickingFace&&!$('dialog').open)turnMode(false);if(e.ctrlKey&&e.key.toLowerCase()==='s'&&job){e.preventDefault();run('save')}});
+window.addEventListener('keydown',e=>{if(e.key==='Escape'&&pickingFace&&!$('dialog').open)turnMode(false);if(e.ctrlKey&&e.key.toLowerCase()==='s'&&job&&!$('dialog').open){e.preventDefault();run('save')}});
 // Single-stroke widths and angled corners are shared by both halves of the wordmark.
 // Keep the year sourced from the product name, including future seasons.
 function drawWordmark(){

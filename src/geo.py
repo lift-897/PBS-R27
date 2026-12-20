@@ -19,7 +19,7 @@ import trimesh
 _LOCK = RLock()  # OCCT STEP import changes process-wide transfer settings.
 _TOL = 0.0001
 _PI = math.pi
-GEO_VERSION = '0.3.2'
+GEO_VERSION = '0.4.0'
 
 
 def _vec(v):
@@ -568,7 +568,7 @@ def _print_mesh(shape, target):
     return _validated_mesh(target,generated=True)
 
 
-def _run(source,out,holes,*,label='',progress=None,inspect_mesh=None):
+def _run(source,out,holes,*,label='',progress=None,inspect_mesh=None,cutouts=None):
     import shutil
     source=Path(source).resolve(strict=True)
     out=Path(out).resolve()
@@ -587,6 +587,8 @@ def _run(source,out,holes,*,label='',progress=None,inspect_mesh=None):
     with tempfile.TemporaryDirectory(prefix='mesh_',dir=out.parent) as tmp:
         target=Path(tmp)/'result.stl'
         if source.suffix.lower()=='.stl':
+            if cutouts is not None:
+                raise ValueError('镂空需要单实体 STEP，请先从 CAD 导出。')
             if changed:
                 raise ValueError('STL 没有参数曲面，不能自动扩孔。请用 STEP 或原生零件。')
             mesh=_validated_mesh(source)
@@ -601,7 +603,7 @@ def _run(source,out,holes,*,label='',progress=None,inspect_mesh=None):
             except Exception as exc:
                 raise ValueError('无法读取 STEP，请检查文件内容。') from exc
             if len(solids)!=1:
-                raise ValueError(f'STEP 含 {len(solids)} 个实体，请按单个打印件导出。')
+                raise ValueError(f'STEP 含 {len(solids)} 个实体，请选择合并或拆分后分析。')
             s=solids[0]
             if not s.isValid():
                 raise ValueError('STEP 实体无效，请在 CAD 中修复后再试。')
@@ -621,6 +623,16 @@ def _run(source,out,holes,*,label='',progress=None,inspect_mesh=None):
             if changed and (mesh.euler_number!=old.euler_number or
                             not np.allclose(mesh.bounds,old.bounds,atol=.01,rtol=0.)):
                 raise ValueError('补偿后网格拓扑或外轮廓改变，已停止导出。')
+            if cutouts is not None:
+                import perforation
+                if progress:progress('避开孔位与轮廓，计算镂空并校验网格')
+                before_mesh=mesh
+                shape,report=perforation.apply(shape,cutouts)
+                mesh=_print_mesh(shape,target)
+                if (not np.allclose(mesh.bounds,before_mesh.bounds,atol=.01,rtol=0.) or
+                        mesh.volume>=before_mesh.volume or
+                        mesh.euler_number != before_mesh.euler_number-2*report['count']):
+                    raise ValueError('镂空后外形、体积或贯穿孔数量校验未通过，请调整尺寸和留边。')
             # Default quadrature can be inaccurate on trimmed spline faces.
             # Recheck the CAD integral, keeping the original acceptance limits.
             if not math.isclose(mesh.volume,shape.Volume(),rel_tol=.005,abs_tol=.001) and not math.isclose(
@@ -632,6 +644,7 @@ def _run(source,out,holes,*,label='',progress=None,inspect_mesh=None):
         result=dict(version=GEO_VERSION,size=_arr(mesh.extents),origin=_arr(mid),volume=round(float(mesh.volume),4),
                     holes=[_public(r,mid,updates.get(r['id'],0.)) for r in records],
                     warnings=warnings)
+        if cutouts is not None:result['cutouts']=report
         if inspect_mesh:inspect_mesh(mesh)
         os.replace(target,out)
         return result
@@ -664,7 +677,7 @@ def preview(path: Path, out: Path):
             os.replace(target,out)
 
 
-def apply(path: Path,out: Path,holes: list[dict],*,label='') -> dict:
+def apply(path: Path,out: Path,holes: list[dict],*,label='',cutouts=None,progress=None) -> dict:
     """Apply a preset or final diameter against the original STEP. Never stack offsets."""
     with _LOCK:
-        return _run(path,out,holes,label=label)
+        return _run(path,out,holes,label=label,cutouts=cutouts,progress=progress)

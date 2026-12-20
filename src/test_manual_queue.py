@@ -144,8 +144,8 @@ def main(data):
     assert app.plates is None and p['plan_error'] == '孔径修改后穿壁'
     p['geo']['holes'] = []
     real_arrange, real_turn = layout.arrange, layout.turn90
-    def force_turn(*args):
-        trays = real_arrange(*args)
+    def force_turn(*args, **kwargs):
+        trays = real_arrange(*args, **kwargs)
         next(i for t in trays for i in t if i['part']=='ok')['turn'] = True
         return trays
     def fail_turn(src, dst):

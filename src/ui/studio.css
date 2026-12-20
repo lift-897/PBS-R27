@@ -1,0 +1,125 @@
+/* Object inspection stays available during both part and plate editing. */
+#selectprofile #filament{width:clamp(146px,13.2vw,224px);color:var(--accent);font-weight:600;text-overflow:ellipsis}
+#selectprofile #filament option{color:var(--ink);background:var(--surface)}
+.nestControl{display:flex;gap:8px;align-items:center;margin:13px 0 5px 0}
+#weigh{font-variant-numeric:tabular-nums;color:var(--accent)}
+#dialog:has(.massCards){width:min(690px,94vw)}
+.massBar{color:var(--secondary);margin-top:8px;font-size:13px}
+.massCards{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin:16px 0;font-size:13px;line-height:1.7;color:var(--secondary)}
+.massCards div{background:var(--input);border-radius:10px;padding:9px 13px}
+.massCards div:first-child{background:var(--tint)}
+.massCards b{display:block;font-size:20px;color:var(--ink);font-variant-numeric:tabular-nums}
+.massCards div:first-child b{color:var(--accent)}
+.weightList{overflow:auto;max-height:32vh}
+.weightList table{border-spacing:0;width:100%;font-size:13px;font-variant-numeric:tabular-nums}
+.weightList :is(td,th){text-align:right;padding:9px 8px;border-bottom:1px solid var(--line);white-space:nowrap}
+.weightList :is(td,th):first-child{text-align:left;overflow-wrap:anywhere;white-space:normal}
+.weightList th{position:sticky;top:0;background:var(--surface);color:var(--faint);font-weight:500}
+.massBreakdown{font-size:13px;max-height:13vh;overflow:auto;color:var(--secondary)}
+@media(max-width:1400px){#selectprofile .hideNarrow{display:none}}
+@media(max-width:1200px){#selectprofile .nozzleWidth{display:none}}
+@media(max-width:1100px){#selectprofile #filament{width:146px}#selectprofile .towerFlag{display:none}}
+#reviewTabs{display:flex;gap:4px;align-items:center;padding:8px 10px 0;border-bottom:1px solid var(--line);background:var(--subbar)}
+#reviewTabs button{flex:1;min-width:0;background:none;color:var(--faint);border:none;border-bottom:2px solid transparent;border-radius:6px 6px 0 0;font-size:14px;font-weight:600;padding:7px 0}
+#reviewTabs button[aria-pressed=true]{color:var(--accent);background:var(--tint);border-color:var(--primary)}
+#reviewTabs button:hover{color:var(--strong);background:var(--hover)}
+#riskDot:not(:empty){font-size:11px;margin-left:6px}
+#riskDot.ok,.low{color:var(--ok)}
+.medium{color:var(--warn)}
+.high{color:var(--err)}
+.riskMode :is(#heading,#holeActions,#details,#holeFoot){display:none}
+#heading{padding-top:9px;position:relative}
+#heading h3{display:none}
+#heading .tag{position:absolute;right:12px;top:10px}
+#heading b{margin-top:0;padding-right:92px}
+#riskPanel{padding:14px;font-size:13px;color:var(--secondary);overflow-wrap:anywhere}
+#riskPanel h3{margin:17px 0 6px;color:var(--ink)}
+#riskPanel>button{display:block;width:100%;margin:10px 0 5px}
+#riskPanel>small{display:block;margin-top:5px}
+#riskPanel ul{margin:4px 0 9px;padding-left:18px}
+#riskPanel li+li{margin-top:7px}
+.riskTitle{display:block;font-size:14px;color:var(--ink);margin-bottom:9px}
+.riskNumbers{display:grid;grid-template-columns:1fr 1fr;gap:6px;margin:11px 0}
+.riskNumbers span{font-size:12px;color:var(--faint);background:var(--input);padding:9px 12px;border-radius:7px}
+.riskNumbers b{display:block;color:var(--ink);font-size:15px;font-variant-numeric:tabular-nums}
+.level{font-size:13px;font-weight:650;white-space:nowrap}
+#dialog:has(.guardList){width:min(650px,93vw)}
+.guardList{list-style:none;border-block:1px solid var(--line);padding:0;margin:12px 0;max-height:45vh;overflow:auto}
+.guardList li{padding:12px 8px}
+.guardList li+li{border-top:1px solid var(--line)}
+.guardList label{display:flex;gap:10px;align-items:center;font-size:14px;overflow-wrap:anywhere}
+.guardList input{margin:0}
+.guardList .level{margin-left:auto}
+.guardList small,.guardList .alter,.guardList details{display:block;padding:3px 0 0 26px;font-size:13px}
+.guardList details{font-size:12px;color:var(--secondary)}
+.guardList summary{cursor:pointer;color:var(--faint)}
+.guardList .alter{color:var(--accent)}
+#exceptionTools,#cutInfo{padding:7px 12px;background:var(--subbar);border-bottom:1px solid var(--line)}
+#cutInfo{color:var(--accent);font-size:12px}
+#cutInfo.invalid{color:var(--warn)}
+.repairRow{display:flex;align-items:center;flex-wrap:wrap;gap:5px}
+.pendingList .repairRow{margin-top:7px}
+#modal .repairRow button,.repairRow button{font-size:12px;padding:4px 7px}
+.repairRow small{color:var(--warn)}
+#dialog:has(.repairRow){width:min(706px,95vw)}
+#dialog:has(.cutBody){width:min(1010px,96vw);max-height:94vh}
+#modal .cutPart{color:var(--secondary);font-size:13px;margin:3px 0 16px}
+.cutBody{display:grid;grid-template-columns: minmax(320px,40%) 1fr;gap:20px}
+#cutInputs{border:0;padding:0;margin:0;min-width:0}
+#cutInputs h3{font-size:14px}
+#cutInputs small{font-weight:400}
+#cutInputs .row{margin:10px 0}
+#cutInputs select{font-size:13px;padding:5px}
+.patternGrid{display:grid;grid-template-columns:repeat(5,1fr);gap:6px;margin-top:9px}
+.cutChoice{position:relative;display:flex;align-items:center;flex-direction:column;gap:3px;cursor:pointer;background:var(--input);border:1px solid var(--edge);border-radius:9px;font-size:12px;padding:12px 0 6px;color:var(--secondary)}
+.cutChoice:has(input:checked){border-color:var(--primary);color:var(--accent);background:var(--tint)}
+.cutChoice:hover{border-color:var(--primary)}
+.cutChoice svg{width:31px;height:29px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linejoin:round}
+.cutChoice input{position:absolute;right:3px;top:3px;width:11px;height:11px;pointer-events:none;opacity:0;margin:0}
+.cutChoice input:checked{opacity:1}
+.cutChoice:focus-within{outline:2px solid var(--primary);outline-offset:2px}
+.cutDims{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-bottom:7px}
+.cutDims label{font-size:12px;color:var(--secondary)}
+.cutDims input[type=number]{color:var(--ink);font-size:14px;margin-top:4px;line-height:22px}
+.cutDims input::placeholder{color:var(--accent);font-size:13px}
+.cutCanvas{position:relative;border:1px solid var(--board-edge);border-radius:12px;overflow:hidden;background:var(--board);min-height:0}
+#cutScene{position:absolute;inset:0}
+.cutCanvas>.row{position:absolute;inset:5px 14px auto;color:var(--board-label);font-size:13px}
+.cutCanvas>.row span,.cutCanvas>small{border-radius:4px;padding:3px 6px;background:var(--board)}
+.cutCanvas>small{position:absolute;left:14px;bottom:12px;pointer-events:none}
+#modal .cutCanvas button{padding:4px 10px}
+#computeCut{width:100%;margin-top:10px}
+#cutSummary{margin-top:10px;font-size:13px;color:var(--secondary);line-height:1.6}
+#cutSummary b{font-size:15px;color:var(--accent)}
+#modal #cutSummary p{margin:3px 0}
+#modal #cutWarning{margin-top:16px}
+#modal:has(.cutBody)>.row:last-child{margin-top:12px}
+#handList{margin-top:8px;width:100%;font-size:12px}
+#modal:has(.cutBody){max-height:calc(94vh - 3px);display:flex;flex-direction:column}
+#modal:has(.cutBody)>.row,#modal .cutPart,#cutWarning{flex:none}
+.cutBody{min-height:0}
+.cutOptions{min-height:0;overflow:auto;padding-right:8px}
+#modal:has(.cutBody)>.row:first-child{margin-top:0}
+#modal:has(.cutBody) .cutCanvas>.row{margin:6px 0}
+@media(max-width:1250px){
+ #partTools{gap:6px}
+ .editTools button{padding-inline:7px}
+ #partTools #source{padding-inline:4px}
+}
+@media(max-width:1150px){
+ .editTools button{padding-inline:5px}
+ #partTools label{gap:3px}
+}
+@media(max-height:760px){
+ #dialog:has(.cutBody) #modal{padding:14px 20px}
+ #modal .cutPart{margin:0 0 7px}
+ #cutInputs .row{margin:6px 0}
+ .cutChoice{padding:6px 0 4px}
+ .cutChoice svg{height:22px}
+ #cutInputs small,#cutSummary small{font-size:11px}
+ .cutDims input[type=number]{line-height:19px;padding-block:5px}
+ #cutSummary{line-height:1.4;margin-top:6px}
+ #computeCut{margin-top:4px}
+ #modal:has(.cutBody)>.row:last-child{margin-top:5px}
+ #modal #cutWarning{margin:9px 0 4px}
+}

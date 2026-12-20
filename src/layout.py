@@ -302,6 +302,9 @@ def _inside(p,limits):
      and _MARGIN+p['d']/2-_EPS<=p['y']<=h-_MARGIN-p['d']/2+_EPS)
 
 def _apart(a,b,gap):
+ if a.get('nestedIn')==b.get('id','') or b.get('nestedIn')==a.get('id',''):
+  from nesting import separated
+  return separated(a,b,gap)
  return max(abs(a['x']-b['x'])-(a['w']+b['w'])/2,
             abs(a['y']-b['y'])-(a['d']+b['d'])/2)>=gap-_EPS
 
@@ -368,6 +371,7 @@ def reuse(items,previous,machine,nozzle,gap):
    if abs(w-o['w'])<=_EPS and abs(d-o['d'])<=_EPS:fixed.append(placed)
    else:changed.append(placed)
   if not _valid(tray,bounds,gap):
+   if any(p.get('nestedIn') for p in tray):return None
    for p in sorted(changed,key=lambda p:p['w']*p['d'],reverse=True):
     if not _nearest(p,fixed,bounds,gap):return None
     fixed.append(p)
@@ -376,7 +380,17 @@ def reuse(items,previous,machine,nozzle,gap):
  if by_id:return None
  return trays
 
-def arrange(items,machine,nozzle,gap):
+def arrange(items,machine,nozzle,gap,*,nest=True,reserve=0):
+ clean=[{k:v for k,v in p.items() if k not in ('nestedIn','nestGap')} for p in items]
+ regular=_rectangles(clean,machine,nozzle,gap)
+ if not nest:return regular
+ try:
+  from nesting import improve
+  return improve(clean,regular,machine,nozzle,gap,reserve)
+ except (OSError,ValueError,ArithmeticError,ImportError):
+  return regular
+
+def _rectangles(items,machine,nozzle,gap):
  l,r,h=_validate(items,machine,nozzle,gap)
  W=r-l-2*_MARGIN+gap;H=h-2*_MARGIN+gap
  def run(order,mode):

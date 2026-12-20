@@ -24,7 +24,7 @@ def runtime():
 def branded(src):
  return (root/src).read_text(encoding='utf-8').replace('{{PRODUCT}}',DISPLAY_NAME).encode('utf-8')
 def application():
- for n in ['ui','templates','sample.zip','server.py','geo.py','importer.py','swpreview.py','slicer.py','layout.py','engine.py','branding.py','brand.ico']:
+ for n in ['ui','templates','sample.zip','server.py','geo.py','perforation.py','recovery.py','spaghetti.py','filaments.py','weight.py','weighing.py','nesting.py','importer.py','swpreview.py','slicer.py','layout.py','engine.py','branding.py','brand.ico']:
   cpy(root/n,app/n)
  for n in ['Microsoft.Web.WebView2.Core.dll','Microsoft.Web.WebView2.WinForms.dll']:
   cpy(built/'wv/lib/net462'/n,dest/n)
@@ -40,7 +40,7 @@ def application():
  compiler=Path(os.environ['WINDIR'])/'Microsoft.NET/Framework64/v4.0.30319/csc.exe'
  subprocess.run([str(compiler),'/nologo','/target:winexe','/platform:x64','/codepage:65001',r'/win32manifest:app\desktop.manifest',r'/win32icon:app\brand.ico','/r:System.Windows.Forms.dll','/r:System.Drawing.dll','/r:Microsoft.Web.WebView2.Core.dll','/r:Microsoft.Web.WebView2.WinForms.dll','/out:'+EXE_NAME,r'app\desktop.cs'],cwd=dest,check=True)
 def archive():
- out=root.parent/'outputs'
+ out=Path(os.environ.get('PBS_DIST_DIR') or root.parent/'outputs').resolve()
  folder=dest if (dest/EXE_NAME).is_file() else out/DISPLAY_NAME
  zipname=ZIP_NAME
  out.mkdir(exist_ok=True)
@@ -52,7 +52,7 @@ def archive():
  assert (folder/'app/desktop.cs').read_bytes()==branded('desktop.cs')
  assert (folder/'app/desktop.manifest').read_bytes()==branded('SWPrintStudio.exe.manifest')
  assert (folder/'使用说明.txt').read_bytes()==branded('guide.txt')
- required=['importer.py','engine.py','server.py','swpreview.py','geo.py','slicer.py','layout.py','ui/main.js','ui/viewer.js','ui/index.html','ui/actions.js','ui/style.css','branding.py','brand.ico','ui/brand.png']
+ required=['importer.py','engine.py','server.py','swpreview.py','geo.py','perforation.py','recovery.py','spaghetti.py','filaments.py','weight.py','weighing.py','nesting.py','slicer.py','layout.py','ui/main.js','ui/viewer.js','ui/index.html','ui/actions.js','ui/studio.js','ui/studio.css','ui/weigh.js','ui/style.css','branding.py','brand.ico','ui/brand.png']
  for name in required:
   assert (folder/'app'/name).read_bytes()==(root/name).read_bytes(),name
  with zipfile.ZipFile(tmp,'w',compression=zipfile.ZIP_DEFLATED,compresslevel=3) as z:

@@ -1,10 +1,10 @@
 <!doctype html>
-<html lang="zh-CN"><head><meta charset="utf-8"><meta name="color-scheme" content="dark"><meta name="viewport" content="width=device-width, initial-scale=1"><title>{{PRODUCT}} · 内测版 0.3.5</title><link rel="icon" type="image/png" href="brand.png"><link rel="stylesheet" href="style.css"></head>
+<html lang="zh-CN"><head><meta charset="utf-8"><meta name="color-scheme" content="dark"><meta name="viewport" content="width=device-width, initial-scale=1"><title>{{PRODUCT}} · 内测版 0.4.0</title><link rel="icon" type="image/png" href="brand.png"><link rel="stylesheet" href="style.css"><link rel="stylesheet" href="studio.css"></head>
 <body>
 <header>
 <button class="brand" id="brand" title="返回首页" aria-label="{{PRODUCT}} · 返回首页">
  <img class="brand-mark" src="brand.png" alt="" width="44" height="44" draggable="false">
- <span class="brand-name">{{PRODUCT}}</span><small>BETA 0.3.5</small>
+ <span class="brand-name">{{PRODUCT}}</span><small>BETA 0.4.0</small>
 </button>
 <div id="project"></div>
 <div class="right">
@@ -24,7 +24,8 @@
 </div>
 <div class="editTools" role="toolbar" aria-label="零件设置">
  <button id="native" title="读取 SW 装配实例">读取总装</button><button id="all">批量设置</button>
- <i class="divider"></i><div id="partTools"></div><span class="spacer"></span>
+ <i class="divider"></i><div id="partTools"></div><button id="weigh" title="查看成品净重与含支撑的耗材估算">重量预估</button><span class="spacer"></span>
+ <button id="cutTool" class="soft" title="选择图形，计算边距与间距，预览后再应用">一键镂空</button>
  <button id="downTool" class="soft" title="直接在模型上点击想要贴床的外侧面"><svg width="16" height="16" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M10 1v12m-5-5 5 5 5-5M2 17h16"/></svg>选面朝下</button><button id="angles" title="逐件微调旋转角度">微调角度</button>
 </div>
 <main>
@@ -38,7 +39,9 @@
   <div id="faceStrip" hidden></div>
   <div id="viewport"><div id="scene"></div><div id="sceneLabel"></div><div id="sceneEmpty" hidden></div><div id="sceneHelp"></div></div>
  </section>
- <aside class="inspector"><div id="heading"></div><div id="holeActions"></div><div class="scroll" id="details"></div><div id="holeFoot"></div></aside>
+ <aside class="inspector"><nav id="reviewTabs" aria-label="零件检查"><button id="holesTab" aria-pressed="true">孔洞检查</button><button id="riskTab" aria-pressed="false">防炒面<span id="riskDot"></span></button></nav>
+ <div id="exceptionTools" hidden></div><div id="cutInfo" hidden></div>
+ <div id="riskPanel" class="scroll" hidden></div><div id="heading"></div><div id="holeActions"></div><div class="scroll" id="details"></div><div id="holeFoot"></div></aside>
 </main>
 <footer><div id="summary"></div><span class="spacer"></span><button class="flat" id="result" hidden>查看导出记录</button><button class="flat" id="notices">核对提示</button></footer>
 </div>
@@ -46,5 +49,5 @@
 <dialog id="dialog"><div id="modal"></div></dialog>
 <div id="working" hidden><div><div class="spin"></div><b id="busyTitle"></b><p id="busyMsg"></p><span id="busyElapsed"></span><small>文件在本机处理，原始工程保持不变</small></div></div>
 <input hidden type="file" id="filepick">
-<script src="three.min.js"></script><script src="orbit.js"></script><script src="viewer.js"></script><script src="main.js"></script><script src="actions.js"></script>
+<script src="three.min.js"></script><script src="orbit.js"></script><script src="viewer.js"></script><script src="main.js"></script><script src="studio.js"></script><script src="weigh.js"></script><script src="actions.js"></script>
 </body></html>

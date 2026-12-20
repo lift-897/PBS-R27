@@ -51,7 +51,8 @@ class Http(http.server.BaseHTTPRequestHandler):
        if not buf:raise ValueError('文件传输不完整')
        size-=len(buf);sink.write(buf)
      uploads[temp.name]=path;return self.reply({'key':temp.name})
-    require(route in ('import','sample','open','native','analyze','prepare3d','save','plan','rotate','export','home','template','restore','out','studio') and size<12*1024*1024 and self.headers.get_content_type()=='application/json','无效任务')
+    require(route in ('import','sample','open','native','analyze','prepare3d','save','plan','rotate','export','home','template','restore','out','studio',
+                      'recover','handoff','cutPreview','cutApply','cutClear','guard','risk','weigh','stock') and size<12*1024*1024 and self.headers.get_content_type()=='application/json','无效任务')
     d=json.loads(self.rfile.read(size))
     if d.get('uploaded'):
      require(route in ('template','import'),'无效上传')
@@ -68,6 +69,9 @@ class Http(http.server.BaseHTTPRequestHandler):
     threading.Thread(target=server.shutdown,daemon=True).start()
     return self.reply({'ok':True})
    if route=='status':return self.reply(app.status.copy())
+   if route.startswith('cut/'):
+    _,key,token=route.split('/')
+    return self.reply(app.cut_path(key,token),200,'application/octet-stream')
    if route=='state':
     require(not app.status['busy'],'请等待当前任务完成')
     return self.reply(app.state())

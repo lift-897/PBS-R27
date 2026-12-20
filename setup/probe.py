@@ -1,4 +1,4 @@
-"""Offline PBS R27 0.3.5 setup check. Run with runtime/python.exe -I -B probe.py."""
+"""Offline PBS R27 0.4.0 setup check. Run with runtime/python.exe -I -B probe.py."""
 from collections import Counter
 from contextlib import redirect_stdout
 import json
@@ -62,10 +62,18 @@ def check(data, result):
         require(part.get("geo") and not part.get("error"), part.get("error") or "示例模型分析失败")
     require(any(p["geo"]["holes"] for p in parts), "示例未检出孔洞")
 
+    # Exercise the new geometry path only on the isolated sample copy.
+    key, pid = studio.p["key"], parts[0]["id"]
+    studio.action("cutPreview", dict(key=key, id=pid, config=dict(shapes=["hexagon"])))
+    draft = studio.tool_result
+    require(draft["report"]["count"] > 0 and not parts[0].get("cut"), "镂空预览失败")
+    studio.action("cutApply", dict(key=key, id=pid, token=draft["token"]))
     result["stage"] = "plan"
     studio.action("plan", {})
     if not studio.plates:
         raise RuntimeError(next((p["plan_error"] for p in parts if p.get("plan_error")), "示例排盘失败"))
+    require(set(studio.plates["risks"]) == set(expected), "逐件防炒面分析不完整")
+    require(not any(r["enabled"] for r in studio.plates["risks"].values()), "防炒面选项不应自动采用")
     trays = studio.plates["trays"]
     result["plates"] = len(trays)
     require(len(trays) == 1 and Counter(it["part"] for it in trays[0]) == expected, "示例未正确排成一盘")

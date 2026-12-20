@@ -1,20 +1,20 @@
-# PBS R27 · 交给本机 AI 的安装说明
+# PBS R27 0.4.0 · 交给本机 AI 的安装说明
 
-[Windows x64 发布页与校验文件](https://github.com/lift-897/PBS-R27/releases/tag/v0.3.5-beta.2) · [安装单 PDF](https://github.com/lift-897/PBS-R27/releases/download/v0.3.5-beta.2/PBS_R27_AI_Setup.pdf) · [图文手册](https://github.com/lift-897/PBS-R27/blob/v0.3.5-beta.2/docs/README.md)
+[Windows x64 发布页与校验文件](https://github.com/lift-897/PBS-R27/releases/tag/v0.4.0-beta.1) · [安装单 PDF](https://github.com/lift-897/PBS-R27/releases/download/v0.4.0-beta.1/PBS_R27_AI_Setup.pdf) · [图文手册](https://github.com/lift-897/PBS-R27/releases/download/v0.4.0-beta.1/README.pdf) · [本版操作说明](https://github.com/lift-897/PBS-R27/blob/v0.4.0-beta.1/src/guide.txt)
 
 仅在电脑主人明确要求时执行。需要本机 Windows 交互桌面、文件操作和启动程序的权限。普通聊天 AI 只能解释步骤。PDF 和此文档不会自行执行程序。
 
 ## 可复制给 AI 的话
 
-> 请帮我在当前 Windows 电脑上安装 PBS R27。请使用这个项目的正式 Windows x64 便携包，先验证来源和校验值，完整解压到当前用户可写的新目录，再运行 PBS-Setup.exe --setup。遇到许可、管理员授权或重启时请让我确认。完成后读取本次 JSON 报告，告诉我哪些功能已验证，哪些还缺软件。请保留旧项目和打印设置，不上传模型，不发送打印任务。
+> 请在这台 Windows 电脑上安装 PBS R27 0.4.0 内测版。从 https://github.com/lift-897/PBS-R27/releases/tag/v0.4.0-beta.1 获取 Windows x64 便携包与 SHA256SUMS.txt，核对来源和校验值。完整解压到当前用户可写的新目录，再运行 PBS-Setup.exe --setup。遇到许可、管理员授权或重启时请让我确认。读取本次 JSON 报告，告诉我装在哪里、哪些功能已验证、哪些还缺软件。请保留旧项目和打印设置，不上传模型，不发送打印任务。
 
 ## 执行流程
 
-1. 本版适用于 Windows 10 / 11 x64。使用用户提供的可信便携包，或从本项目的 GitHub Releases 下载 `PBS_R27_Beta_x64.zip` 和 `SHA256SUMS.txt`。自动生成的 Source code 压缩包只适合开发者。缺少正式包和可信入口时，先请用户提供。
-2. 核实发布账号、版本，使用 PowerShell 的 `Get-FileHash -Algorithm SHA256 -LiteralPath $zip` 与可信发布记录对照。若来源不明、校验不符或被安全策略拦截，请停止并交给用户核实。保留系统防护。
+1. 确认系统为 Windows 10 / 11 x64。使用用户提供的可信内测包，或从 `lift-897/PBS-R27` 的 `v0.4.0-beta.1` 下载 [PBS_R27_Beta_x64.zip](https://github.com/lift-897/PBS-R27/releases/download/v0.4.0-beta.1/PBS_R27_Beta_x64.zip) 和 [SHA256SUMS.txt](https://github.com/lift-897/PBS-R27/releases/download/v0.4.0-beta.1/SHA256SUMS.txt)。自动生成的 Source code 包只含源码。
+2. 核实发布账号和版本。使用 PowerShell 的 `Get-FileHash -Algorithm SHA256 -LiteralPath $zip` 读取 ZIP 的 SHA-256，与同一发布页校验清单中的 ZIP 行核对。若来源不明、校验不符或被安全策略拦截，请停止并交给用户核实。保留系统防护。升级前请用户保存任务并关闭旧版本。
 3. 使用 `Expand-Archive -LiteralPath $zip -DestinationPath $newDir` 完整解压到全新的本地目录。两个变量都使用实际绝对路径。建议在当前用户的 `%LOCALAPPDATA%\Programs` 下创建一个版本目录。确认 `PBS R27` 内有 `PBS-Setup.exe`、`PBS R27.exe`、`probe.py`、`app`、`runtime` 和同级 DLL。
 4. 记下开始时间，以普通用户身份在该目录运行 **PBS-Setup.exe --setup**，保持交互窗口可见。仅等待配置助手本身退出，主窗口应继续运行。组件缺失时，助手会先询问，再从微软官网下载并检查发布者签名。系统授权、许可和重启由电脑主人决定。如仅需诊断，使用 **PBS-Setup.exe --check**，不会安装组件、写桌面快捷方式或打开正式主窗口。
-5. 检查当前进程退出码与本次的 `%LOCALAPPDATA%\SWPrintStudio\Setup\last-result.json`。读取时使用 UTF-8。核对 started、finished、mode 和 code，避免读取到上一次的结果。仅当 code 为 0，ok、desktop、probe.project 均为 true，且 probe.parts、copies、plates 分别为 2、3、1 时，基础自测才通过。配置模式还应核对 launch 是 opened 或 already-running。
+5. 检查配置助手退出码与本次的 `%LOCALAPPDATA%\SWPrintStudio\Setup\last-result.json`。使用 UTF-8 读取，核对 `version` 为 `0.4.0`，`started` 与 `finished` 符合本次运行时间，`mode` 对应 `setup` 或 `check`。要求进程退出码和 `code` 都为 0，`ok`、`files`、`desktop`、`probe.ok`、`probe.project` 均为 true，且 `probe.parts`、`probe.copies`、`probe.plates` 依次为 2、3、1。配置模式还应核对 `launch` 是 `opened` 或 `already-running`。
 6. 若 shortcut 为 kept-other，原有快捷方式指向另一版，仍由用户决定是否更换。报告中的 swRegistered 只表示检测到 SOLIDWORKS 接口，bambuFound 仅表示找到切片程序，不代表验证过许可或上机功能。最后用简短中文告知目录、检查结果和待处理项。
 
 ## 退出码
@@ -29,6 +29,8 @@
 | 40 / 41 / 64 | 报告不可写、已有配置助手运行、参数错误。不要沿用旧报告。 |
 
 ## 适用范围
+
+基础自测使用独立示例检查镂空、排盘、防炒面分析和可编辑 3MF。自测不调用真实打印设备。日常使用时，可在第一排工具栏选择兼容耗材，第二排「重量预估」可以估算成品重量。含支撑的耗材估算需在排盘后调用本机 Bambu Studio 临时切片。多实体可合并处理或拆分分析。请用新版继续编辑带镂空的任务，旧版无法识别这些加工记录。
 
 本项目目前服务于战队研发，仍在测试完善。只支持拓竹 H2D 和 H2S 一键导出上机文件，需要单独安装 Bambu Studio。其他机型请先导出可编辑 .3mf，在 Bambu Studio 切换实际打印机，复核参数并重新排盘切片。原生装配和零件转换需要可用的授权版 SOLIDWORKS。助手不会自动安装或激活这两款软件。
 

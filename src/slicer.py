@@ -215,6 +215,9 @@ def _model_files(job,cfg,machine,nozzle,items,pattern,stem,warnings):
                 label+='_'
             names.add(label.casefold())
             opts=_overrides(item,pattern)
+            if item.get('guard'):
+                from spaghetti import export_options
+                opts.update(export_options(item,cfg,nozzle))
             path=Path(item['path'])
             mesh=trimesh.load_mesh(path,file_type='stl')
             _check(mesh.is_volume, f'{label} 网格未闭合或法向异常，请先修复。')
@@ -381,7 +384,7 @@ def _settings_check(z,cfg,records,cli=False):
         _check(name in objs,f'工程中缺少 {name}')
         obj=_props(objs[name])
         _check(obj.get('extruder')=='1' and all(obj.get(k)==v for k,v in row['opts'].items()),
-               f'{name} 的填充、支撑或料位未按指定值写入')
+               f'{name} 的逐件参数或料位未按指定值写入')
     plate=_props(root.find('plate'))
     _check(plate['filament_maps'].split()[0]==str(cfg.get('filament_map',['1'])[0]),
            '盘内耗材映射与模板不一致')
@@ -397,6 +400,25 @@ def _clearance(bounds):
     return min(gaps) if gaps else None
 
 
+def _check_print_segments(g, expected):
+    """Validate plate object IDs even when a one-object job omits skip markers."""
+    begin=g.find(b'; CHANGE_LAYER')
+    end=g.rfind(b'; stop printing object')
+    labels=rb'^; start printing object, unique label id: (\d+)\r?$'
+    if len(expected)==1 and end<0 and b'; start printing object' not in g:
+        # Studio 02.09 writes OBJECT_ID once per layer for a lone object.
+        # Restrict the scan to the same print interval, excluding shutdown.
+        end=g.rfind(b'\n; MACHINE_END_GCODE_START')
+        _check(end>g.rfind(b'; CHANGE_LAYER') and
+               g.find(b'\n; MACHINE_END_GCODE_START')==end,'G-code 缺少单件打印结束标记')
+        labels=rb'^; OBJECT_ID: ([^\r\n]*)\r?$'
+    _check(0<begin<end,'G-code 缺少模型打印段')
+    _check(not re.compile(rb'^(?:T[0-9]+|M6(?:00|20|21)\b|M400 U1|M25\b|; FEATURE: Prime tower|; FEATURE: Wipe tower)',re.M).search(g,begin,end),
+           '发现换料、切换喷嘴或暂停指令，请检查工程')
+    found={m[1] for m in re.compile(labels,re.M).finditer(g,begin,end)}
+    _check(found=={key.encode('ascii') for key in expected},'模型路径数量与清单不符')
+
+
 def _validate_slice(z,cfg,records,machine,nozzle,info):
     _settings_check(z,cfg,records,cli=True)
     _check(len(info.get('sliced_plates',[]))==1,'切片器没有输出一份完整的单盘记录')
@@ -406,7 +428,8 @@ def _validate_slice(z,cfg,records,machine,nozzle,info):
            data['filaments'][0]['filament_id']==cfg['filament_ids'][0],'切片料位不符或存在中途换料')
     expected={str(row['id']):row['label'] for row in records}
     actual={obj['name']:obj for obj in data['objects']}
-    _check(set(actual)==set(expected.values()),'切片器未处理全部零件')
+    _check(len(records)==len(expected)==len(actual)==len(data['objects']) and
+           set(actual)==set(expected.values()),'切片器未处理全部零件')
     for r in records:
         b=actual[r['label']]['bbox']
         _check(abs(r['x']-b['x']-.5*b['width'])<.02 and abs(r['y']-b['y']-.5*b['depth'])<.02 and
@@ -417,7 +440,8 @@ def _validate_slice(z,cfg,records,machine,nozzle,info):
     _check(props.get('index')=='1' and props.get('outside')=='false' and props.get('pause_count')=='0',
            '切片存在越界、暂停或盘号错误')
     _check(props.get('printer_model_id','') in ('',PROFILES[machine]),'切片机型不符')
-    _check({o.get('identify_id'):o.get('name') for o in plate.findall('object') if o.get('skipped')=='false'}==expected,
+    _check(len(plate.findall('object'))==len(expected) and
+           {o.get('identify_id'):o.get('name') for o in plate.findall('object') if o.get('skipped')=='false'}==expected,
            '打印文件中的零件发生遗漏或错配')
     _check(not plate.findall('warning'),'切片警告，请在 Bambu Studio 中打开工程检查')
     _check(len(plate.findall('filament'))==1 and plate.find('filament').get('id')=='1' and
@@ -451,13 +475,7 @@ def _validate_slice(z,cfg,records,machine,nozzle,info):
     _check(header['filament_map'].split(',')[0]==str(nozzle) and
            header['filament_nozzle_map'].split(',')[0]==str(nozzle-1),'G-code 喷嘴选择不符')
     _check(re.search(rb'^; filament: 1\r?$',g,re.M),'G-code 含非预期料位')
-    begin=g.find(b'; CHANGE_LAYER')
-    end=g.rfind(b'; stop printing object')
-    _check(0<begin<end,'G-code 缺少模型打印段')
-    _check(not re.compile(rb'^(?:T[0-9]+|M6(?:00|20|21)\b|M400 U1|M25\b|; FEATURE: Prime tower|; FEATURE: Wipe tower)',re.M).search(g,begin,end),
-           '发现换料、切换喷嘴或暂停指令，请检查工程')
-    _check({t.decode() for t in re.findall(rb'; start printing object, unique label id: (\d+)',g)}==set(expected),
-           '模型路径数量与清单不符')
+    _check_print_segments(g,expected)
     layers=int(re.search(rb'; total layer number: (\d+)',g)[1])
     _check(layers==g.count(b'; CHANGE_LAYER') and layers>0,'G-code 层数异常')
     md=plate.find("metadata[@key='printer_model_id']")
