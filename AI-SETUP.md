@@ -4,6 +4,10 @@
 
 仅在电脑主人明确要求时执行。需要本机 Windows 交互桌面、文件操作和启动程序的权限。普通聊天 AI 只能解释步骤。PDF 和此文档不会自行执行程序。
 
+## 让 AI 自动接入
+
+首次使用请从 [仓库首页](https://github.com/lift-897/PBS-R27#readme) 复制接入请求。按 [AGENTS.md](https://github.com/lift-897/PBS-R27/blob/main/AGENTS.md) 复用已有安装或校验并安装兼容版本，再试跑 CLI 和 MCP。下面的手动流程用于指定版本安装或排查配置问题。
+
 ## 可复制给 AI 的话
 
 > 请在这台 Windows 电脑上安装 PBS R27 0.7.0 beta.1。从 https://github.com/lift-897/PBS-R27/releases/tag/v0.7.0-beta.1 获取 Windows x64 便携包与 SHA256SUMS.txt，核对来源和校验值。完整解压到当前用户可写的新目录，再运行 PBS-Setup.exe --setup。遇到许可、管理员授权或重启时请让我确认。读取本次 JSON 报告，告诉我装在哪里、哪些功能已验证、哪些还缺软件。请保留旧项目和打印设置，不上传模型，不代替我确认实机条件或导出上机文件，不发送打印任务。

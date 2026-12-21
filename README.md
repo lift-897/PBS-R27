@@ -2,6 +2,10 @@
 
 **从 SOLIDWORKS Pack and Go 到 Bambu Studio，一次整理整套装配体的 3D 打印件。** PBS R27 目前主要适配战队的机械研发流程，0.7.0 beta.1 仍在测试和完善。
 
+**想让 AI 帮你装好并试跑？** 把下面这句话发给能操作本机的 AI。它可以从 [AGENTS.md](AGENTS.md) 开始，自动查找已有安装、校验下载并试排一盘。支持本地命令的 AI 也能直接用，不必先配置 MCP。
+
+> 请阅读 https://github.com/lift-897/PBS-R27 根目录的 AGENTS.md，在我这台 Windows 电脑上安装或复用 PBS R27，帮当前 AI 接入，运行内置示例并告诉我结果。保留已有任务和设置，不操作真实图纸或打印机。
+
 **Print Bridge for SOLIDWORKS** is a Windows app for batch 3D print preparation. Use the desktop UI, a local AI skill, the CLI or a Model Context Protocol (MCP) client to prepare parts and plan layouts for 16 Bambu Lab printers. Editable 3MF projects require a matching profile. Only the desktop UI can release pre-sliced files, limited to H2D and H2S with verified 0.4 mm standard-flow presets. PBS never starts a print.
 
 机械同学画完装配体后，往往还要逐个打开零件、找出哪些需要打印、统计重复件，再一个个导进切片软件。PBS R27 可以直接读 SOLIDWORKS Pack and Go 压缩包，把这些工作集中到一张可核对的清单里。确认零件、孔径和朝向后，就能按盘导出。

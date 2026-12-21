@@ -1,0 +1,184 @@
+# Windows PowerShell 5.1+ or PowerShell 7, run as the desktop user.
+# Without switches: locate and test an existing installation, with no download.
+[CmdletBinding(DefaultParameterSetName='Local')]
+param(
+    [Parameter(ParameterSetName='Install', Mandatory=$true)][switch]$Install,
+    [Parameter(ParameterSetName='Prepare', Mandatory=$true)][switch]$PrepareOnly,
+    [Parameter(ParameterSetName='Prepare')][string]$Destination,
+    [Parameter(ParameterSetName='Local')][string]$InstallDir,
+    [Parameter(ParameterSetName='Local')][switch]$SetupExisting
+)
+$ErrorActionPreference = 'Stop'
+$localData = [Environment]::GetFolderPath('LocalApplicationData')
+$programs = Join-Path $localData 'Programs\PBS-R27'
+$publisher = 'lift-897/PBS-R27'
+$package = 'PBS_R27_Beta_x64.zip'
+$pinnedTag = 'v0.7.0-beta.1'
+$pinnedHash = '5297cc74b61b87ce28de085f1f15934176b07b53e7c9296f8eca4834af7709b7'
+$http = @{ UseBasicParsing=$true; Headers=@{'User-Agent'='PBS-R27-agent-setup'} }
+$ProgressPreference = 'SilentlyContinue'
+
+function Get-PbsRelease {
+    # The GitHub "latest" shortcut omits prereleases. Choose a published 0.7 build.
+    $uri = "https://api.github.com/repos/$publisher/releases?per_page=30"
+    try {
+        $releases = Invoke-RestMethod -Uri $uri @http -TimeoutSec 20
+    } catch {
+        Write-Warning "Release discovery unavailable. Using the repository pin $pinnedTag."
+        return @{tag=$pinnedTag; hash=$pinnedHash; source='pinned'}
+    }
+    return Select-PbsRelease $releases
+}
+
+function Select-PbsRelease($Releases) {
+    $release = $Releases | Where-Object {
+        !$_.draft -and $_.published_at -and $_.tag_name -cmatch '^v0\.7\.\d+(?:-beta\.\d+)?$'
+    } | Sort-Object published_at -Descending | Select-Object -First 1
+    if (!$release) { throw 'No compatible published 0.7 release found.' }
+    $asset = @($release.assets | Where-Object { $_.name -ceq $package -and $_.state -eq 'uploaded' })
+    if ($asset.Count -ne 1) { throw 'Missing or ambiguous Windows asset.' }
+    $hash = [string]$asset[0].digest -replace '^sha256:', ''
+    if ($release.tag_name -ceq $pinnedTag) {
+        if ($hash -and $hash -ne $pinnedHash) { throw 'Release digest disagrees with the repository pin.' }
+        $hash = $pinnedHash
+    }
+    if ($hash -notmatch '^[a-f0-9]{64}$') { throw 'Missing release SHA-256.' }
+    return @{tag=$release.tag_name; hash=$hash; source='github'}
+}
+
+function Assert-PbsManifest([string]$Path, [string]$Hash) {
+    $rows = @([IO.File]::ReadAllLines($Path) | Where-Object { $_ -cmatch '^[a-fA-F0-9]{64}\s+\*?PBS_R27_Beta_x64\.zip$' })
+    if ($rows.Count -ne 1 -or $rows[0].Substring(0,64) -ne $Hash) {
+        throw 'Missing, ambiguous or inconsistent SHA256SUMS entry.'
+    }
+}
+
+function Assert-PbsArchive([string]$Path, [string]$Hash) {
+    if ((Get-FileHash -LiteralPath $Path -Algorithm SHA256).Hash -ne $Hash) {
+        throw 'Package SHA-256 mismatch. Nothing has been extracted.'
+    }
+}
+
+function Get-PbsPackage([string]$Destination, $Release) {
+    if (Test-Path -LiteralPath $Destination) { throw "Destination already exists: $Destination" }
+    $url = "https://github.com/$publisher/releases/download/$($Release.tag)"
+    $id = [guid]::NewGuid().ToString('N')
+    $zip = Join-Path ([IO.Path]::GetTempPath()) ("pbs-$id.zip")
+    $sums = Join-Path ([IO.Path]::GetTempPath()) ("pbs-$id.txt")
+    try {
+        Invoke-WebRequest -Uri "$url/SHA256SUMS.txt" @http -TimeoutSec 45 -OutFile $sums
+        Assert-PbsManifest $sums $Release.hash
+        Invoke-WebRequest -Uri "$url/$package" @http -TimeoutSec 1200 -OutFile $zip
+        Assert-PbsArchive $zip $Release.hash
+        Add-Type -AssemblyName System.IO.Compression.FileSystem
+        [IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName($Destination)) | Out-Null
+        New-Item -ItemType Directory -Path $Destination -ErrorAction Stop | Out-Null
+        [IO.Compression.ZipFile]::ExtractToDirectory($zip, $Destination)
+    } finally {
+        foreach ($file in @($zip,$sums)) {
+            if (Test-Path -LiteralPath $file -PathType Leaf) { Remove-Item -LiteralPath $file }
+        }
+    }
+}
+
+function Find-PbsInstallation {
+    if ($InstallDir) { return $InstallDir }
+    if ($env:PBS_R27_HOME) { return $env:PBS_R27_HOME }
+    $binding = Join-Path $localData 'SWPrintStudio\pbs-r27-home.txt'
+    if (Test-Path -LiteralPath $binding -PathType Leaf) {
+        $registered = [IO.File]::ReadAllText($binding).Trim()
+        if ($registered -and (Test-Path -LiteralPath $registered -PathType Container)) { return $registered }
+    }
+    if (Test-Path -LiteralPath $programs -PathType Container) {
+        $installed = @(Get-ChildItem -LiteralPath $programs -Directory | Where-Object {
+            $_.Name -cmatch '^v0\.7\.\d+(?:-beta\.\d+)?$' -and
+            (Test-Path -LiteralPath (Join-Path $_.FullName 'PBS R27\PBS R27.exe') -PathType Leaf)
+        } | Sort-Object LastWriteTimeUtc -Descending)
+        if ($installed.Count) { return Join-Path $installed[0].FullName 'PBS R27' }
+    }
+}
+
+function Invoke-PbsSetup([string]$Root, [string]$Build) {
+    if (![Environment]::UserInteractive) { throw 'Setup needs an interactive Windows desktop.' }
+    $report = Join-Path $localData 'SWPrintStudio\Setup\last-result.json'
+    $start = [DateTimeOffset]::UtcNow
+    # This is a visible consent and installation wizard. Wait for it, not the child GUI.
+    $proc = Start-Process -FilePath (Join-Path $Root 'PBS-Setup.exe') -ArgumentList '--setup' -WorkingDirectory $Root -PassThru
+    $proc.WaitForExit()
+    $proc.Refresh()
+    if ($proc.ExitCode -ne 0) { throw "Setup exited $($proc.ExitCode). Review AI-SETUP.md and the current report: $report" }
+    return Read-PbsSetupReport $report $start $Build
+}
+
+function Read-PbsSetupReport([string]$Report, [DateTimeOffset]$Start, [string]$Build) {
+    $r = [IO.File]::ReadAllText($Report) | ConvertFrom-Json
+    $a = [DateTimeOffset]$r.started
+    $b = [DateTimeOffset]$r.finished
+    if ($a -lt $start.AddSeconds(-1) -or $b -lt $a -or $b -gt [DateTimeOffset]::UtcNow.AddSeconds(1) -or
+        $r.mode -ne 'setup' -or $r.version -ne $Build -or $r.code -ne 0 -or
+        !$r.ok -or !$r.files -or !$r.net -or !$r.vc -or !$r.web -or !$r.desktop -or
+        !$r.probe.ok -or !$r.probe.project -or $r.probe.parts -ne 2 -or $r.probe.copies -ne 3 -or
+        $r.probe.plates -ne 1 -or $r.launch -notin @('opened','already-running')) {
+        throw "Setup did not produce a matching, successful report: $report"
+    }
+    return @{desktop=$r.desktop; launch=$r.launch; shortcut=$r.shortcut; project=$r.probe.project}
+}
+
+# Dot-sourcing loads only the functions for offline validation.
+if ($MyInvocation.InvocationName -eq '.') { return }
+if ($env:OS -ne 'Windows_NT' -or [Environment]::OSVersion.Version.Major -lt 10 -or
+    ![Environment]::Is64BitOperatingSystem -or
+    ($env:PROCESSOR_ARCHITEW6432 -ne 'AMD64' -and $env:PROCESSOR_ARCHITECTURE -ne 'AMD64')) {
+    throw 'Use Windows 10/11 x64 on the computer that will run PBS.'
+}
+$probe = Join-Path $PSScriptRoot 'agent_probe.py'
+if (!$PrepareOnly -and !(Test-Path -LiteralPath $probe -PathType Leaf)) {
+    throw 'Keep setup/agent_probe.py beside this script from the same checkout.'
+}
+$release = $null
+$setup = $null
+if (!$PrepareOnly) { $InstallDir = Find-PbsInstallation }
+if (!$InstallDir) {
+    if (!$Install -and !$PrepareOnly) { throw 'No local PBS found. Provide -InstallDir or use -Install to set up PBS.' }
+    $release = Get-PbsRelease
+    if (!$Destination) { $Destination = Join-Path $programs $release.tag }
+    if ($Destination -notmatch '^[a-zA-Z]:[\\/]') { throw 'Use a new absolute local destination.' }
+    $Destination = [IO.Path]::GetFullPath($Destination)
+    Get-PbsPackage $Destination $release
+    $InstallDir = Join-Path $Destination 'PBS R27'
+}
+if ($InstallDir -notmatch '^[a-zA-Z]:[\\/]') { throw 'Use an absolute local PBS installation path.' }
+$root = (Get-Item -LiteralPath $InstallDir).FullName
+foreach ($name in @('PBS R27.exe','PBS-Setup.exe','probe.py','app\ai_bridge.py','app\engine.py',
+                     'runtime\python.exe','runtime\python313._pth','skills\pbs-r27\SKILL.md',
+                     'skills\pbs-r27\scripts\pbs.ps1','skills\pbs-r27\scripts\pbs.py','skills\pbs-r27\scripts\mcp_server.py')) {
+    if (!(Test-Path -LiteralPath (Join-Path $root $name) -PathType Leaf)) { throw "Incomplete PBS folder. Missing $name." }
+}
+$version = [version](Get-Item -LiteralPath (Join-Path $root 'PBS R27.exe')).VersionInfo.FileVersion
+$build = $version.ToString(3)
+if ($build -notmatch '^0\.7\.\d+$' -or ($release -and ($release.tag.Split('-')[0] -ne ('v'+$build)))) {
+    throw 'Incompatible PBS version. Keep this installation intact and check the matching instructions.'
+}
+if ($PrepareOnly) {
+    [ordered]@{prepared=$true; root=$root; version=$build; release=$release} | ConvertTo-Json -Compress
+    return
+}
+if ($release -or $SetupExisting) { $setup = Invoke-PbsSetup $root $build }
+$python = Join-Path $root 'runtime\python.exe'
+$skill = Join-Path $root 'skills\pbs-r27'
+$server = Join-Path $skill 'scripts\mcp_server.py'
+$previous = [Console]::OutputEncoding
+try {
+    [Console]::OutputEncoding = [Text.UTF8Encoding]::new($false)
+    $response = & $python -I -B -X utf8 $probe
+    $code = $LASTEXITCODE
+} finally { [Console]::OutputEncoding = $previous }
+if (!$response) { throw 'No probe result. Check the bundled runtime and VC++ x64 components.' }
+$test = $response | ConvertFrom-Json
+$output = [ordered]@{
+    ok=($code -eq 0 -and $test.ok); version=$build; root=$root; release=$release; setup=$setup
+    test=$test; skill=$skill; cli=(Join-Path $skill 'scripts\pbs.ps1')
+    mcpServers=@{'pbs-r27'=@{command=$python; args=@('-I','-B','-X','utf8',$server)}}
+}
+$output | ConvertTo-Json -Depth 8 -Compress
+if (!$output.ok) { throw 'The PBS sample did not pass. Inspect the probe result above.' }
