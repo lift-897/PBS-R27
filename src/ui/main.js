@@ -34,11 +34,11 @@ function busy(t){$('working').hidden=false;$('busyTitle').textContent=t;$('busyM
 async function run(op,more={},planAfter=false){
 
  if(locked)return;locked=true;$('dialog').close();clearTimeout(timer);$('toast').hidden=true;
- busy(({safety:'正在核对模板与实际排盘',releasePrint:'核对文件并交付整批切片',stock:'正在载入耗材预设',weigh:more.slice?'切片复核用料':'估算成品重量',recover:'重新处理多实体',guard:'核对逐件防炒面设置',handoff:'准备 Bambu Studio 副本',cutApply:'应用镂空',cutClear:'恢复原始板件',sample:'载入示例',import:'读取项目',native:'读取 SOLIDWORKS 装配',plan:'排盘与几何校验',rotate:'更新朝向并检查整盘',export:more.mode==='print'?'临时切片并检查实际路径':more.mode==='geometry'?'导出纯几何':'导出可编辑工程',analyze:'检查零件',prepare3d:'准备交互 3D',save:'保存任务'})[op]||'更新工作区');
+ busy(({aiShare:'创建 AI 任务副本',aiOpen:'接收 AI 任务',aiAllow:'授权模型目录',aiRemove:'撤销授权',favorite:'保存机型收藏',safety:'正在核对模板与实际排盘',releasePrint:'核对文件并交付整批切片',stock:'正在载入耗材预设',weigh:more.slice?'切片复核用料':'估算成品重量',recover:'重新处理多实体',guard:'核对逐件防炒面设置',handoff:'准备 Bambu Studio 副本',cutApply:'应用镂空',cutClear:'恢复原始板件',sample:'载入示例',import:'读取项目',native:'读取 SOLIDWORKS 装配',plan:'排盘与几何校验',rotate:'更新朝向并检查整盘',export:more.mode==='print'?'临时切片并检查实际路径':more.mode==='geometry'?'导出纯几何':'导出可编辑工程',analyze:'检查零件',prepare3d:'准备交互 3D',save:'保存任务'})[op]||'更新工作区');
  try{
-  if(job&&dirty&&['import','sample','open'].includes(op)){await req('save',snapshot());await waitDone()}
+  if(job&&dirty&&['import','sample','open','aiOpen'].includes(op)){await req('save',snapshot());await waitDone()}
   await req(op,{...snapshot(),...more});await waitDone();
-  if(['open','sample','import','home','native'].includes(op)){reviewMode='holes';selected='';photoMode=false;filter='print';query='';instance='';copyNo=1;pickingFace=false;matFilter='any';page='part';plate=0;holeId=''}
+  if(['open','aiOpen','sample','import','home','native'].includes(op)){reviewMode='holes';selected='';photoMode=false;filter='print';query='';instance='';copyNo=1;pickingFace=false;matFilter='any';page='part';plate=0;holeId=''}
   if(['cutApply','cutClear','recover'].includes(op)){page='part';holeId='';pickingFace=photoMode=false;selected=more.id;instance='';copyNo=1;reviewMode='holes'}
   if(op==='recover'){filter='all';matFilter='any';query=''}
   if(op==='plan'){page='bed';pickingFace=false;holeId='';plate=0}
@@ -47,10 +47,16 @@ async function run(op,more={},planAfter=false){
   if(op==='rotate'||op==='plan')photoMode=false;
   if(!['rotate','plan','export'].includes(op))pickingFace=false;
   await reload();
+  if(op==='aiAllow'||op==='aiRemove')aiHub('access');
+  if(op==='aiShare')aiHub('jobs',state.toolResult);
+  if(op==='aiOpen')msg('已打开 AI 任务的独立副本。请重新排盘。');
   if(op==='plan')planFeedback();
   if(op==='weigh')showMass();
   if(op==='stock')msg('已使用 '+state.profiles[job.settings.machine].material+' · 仅对当前任务生效。请重新排盘。');
-  if(op==='save'&&more.device)msg('已切换为模板耗材 '+state.profiles[job.settings.machine].material+'，上机前请重新核对实物。');
+  if(op==='save'&&more.device){
+   const {level,reason}=eligibility(job.settings.machine,jobDiameter());
+   msg(job.settings.machine+' · '+toolLabel(job.settings)+' Ø'+jobDiameter()+' mm　'+(level==='geometry'?reason:'已切换为模板耗材 '+onJob().material+'，请重新核对。'))
+  }
   if(op==='guard')msg(enabledGuards().length?'防炒面设置已应用到 '+enabledGuards().length+' 款，仅对当前排盘有效。':'按原参数继续。');
   if(op==='handoff'){showHandoff(state.toolResult);return}
   if(op==='cutApply'||op==='cutClear')msg((op==='cutApply'?'已应用到同款所有副本。':'已恢复原始板件。')+'请重新排盘。');
@@ -95,7 +101,7 @@ async function run(op,more={},planAfter=false){
    if(manual.length)msg(manual.length+' 款需要处理，可在「待手动」查看原因。');
    else if(!picked().length){filter='all';drawList();msg('请在清单中勾选需要打印的零件。')}
   }
- }catch(e){if(op==='stock')drawTools();modal('本次操作未完成','<p>'+esc(e.message)+'</p>'+note('原始文件没有改动。请检查提示后重试。',false))}
+ }catch(e){if(op==='stock'||more.device)drawTools();modal('本次操作未完成','<p>'+esc(e.message)+'</p>'+note('原始文件没有改动。请检查提示后重试。',false))}
  finally{locked=false;$('working').hidden=true}
 }
 function planFeedback(){
@@ -146,7 +152,7 @@ async function reload(){
 }
 function drawHome(){
  const rec=state.history;
- $('home').innerHTML='<div class="homewrap"><div class="hero"><div><div class="kicker" lang="en">Print Bridge for SOLIDWORKS</div><h1>从装配体到打印盘</h1><p>把 Pack and Go 压缩包拖进窗口，按装配数量核对零件、孔径和填充，再为 H2D 或 H2S 导出单色打印盘。</p><div class="row">'+btn('bring','选择压缩包')+btn('folder','导入文件夹')+btn('sample','试用示例')+'</div><small>支持 ZIP、SLDPRT、STEP、STL　·　文件仅在本机处理</small></div>'+sketch()+'</div><div class="recent"><div class="pane"><h3>最近任务</h3>'+
+ $('home').innerHTML='<div class="homewrap"><div class="hero"><div><div class="kicker" lang="en">Print Bridge for SOLIDWORKS</div><h1>从装配体到打印盘</h1><p>把 Pack and Go 压缩包拖进窗口，按装配数量核对零件、孔径和填充，选择拓竹机型和喷嘴，按可用预设排盘并导出。</p><div class="row">'+btn('bring','选择压缩包')+btn('folder','导入文件夹')+btn('sample','试用示例')+'</div><small>支持 ZIP、SLDPRT、STEP、STL　·　文件仅在本机处理</small></div>'+sketch()+'</div><div class="recent"><div class="pane"><h3>最近任务</h3>'+
  (rec.length?rec.slice(0,5).map(r=>'<button class="history" data-key="'+esc(r.key)+'"><span class="cut">'+esc(r.name)+'</span><small>'+r.count+' 行 · '+esc(r.time)+'</small></button>').join(''):'<div class="empty">还没有本地任务。可以先试用内置示例。</div>')+
  '</div><div class="pane"><h3>本机环境</h3>'+[['几何检查',true,'STEP / STL'],['SOLIDWORKS',state.sw,state.sw?'可调用':'未检测到'],['Bambu Studio',!!state.pref.studio,state.pref.studio?'已配置':'仅导出工程']].map(([n,b,t])=>'<div class="row"><i class="status '+(b?'':'off')+'"></i>'+n+'<small class="right">'+t+'</small></div>').join('')+note('内测版不会发送到打印机。使用原生 CAD 接口前，请确认文件来源可信。',false)+'</div></div></div>';
  bind('bring',()=>pick('import'));bind('folder',()=>pick('folder'));bind('sample',()=>run('sample'));document.querySelectorAll('.history').forEach(b=>b.onclick=()=>run('open',{which:b.dataset.key}))
@@ -203,14 +209,7 @@ function changed(){
  $('angles').disabled=true;
  summary()
 }
-function drawTools(){
- const opt=job.settings,p=state.profiles[opt.machine];
- $('machine').innerHTML=['H2D','H2S'].map(m=>btn(m,m,m===opt.machine?'active':'')).join('');
- for(let m of ['H2D','H2S'])bind(m,()=>{if(m!==opt.machine){opt.machine=m;opt.nozzle=m==='H2D'?2:1;changed();run('save',{device:true})}});
- $('selectprofile').innerHTML='<select id="nozzle">'+options(opt.machine==='H2D'?{1:'左喷嘴 · 1',2:'右喷嘴 · 2'}:{1:'单喷嘴'},opt.nozzle)+'</select>'+materialPicker(p)+'<span class="nozzleWidth">Ø'+esc(p.nozzles[opt.nozzle-1])+' mm</span><span class="hideNarrow">层高 '+esc(p.layer)+' mm</span><span class="towerFlag">擦料塔 '+(p.tower?'开':'关')+' · 锁定</span>';
- $('nozzle').onchange=e=>{opt.nozzle=Number(e.target.value);changed();run('save',{device:true})};
- $('filament').onchange=e=>run('stock',{materialId:e.target.value})
-}
+function drawTools(){deviceControls()}
 function partMat(p){
  if(p.material)return p.material+' · '+(p.material_source||'清单');
  if(p.material_hint)return p.material_hint+' · 名称提示';
@@ -318,9 +317,11 @@ function renderScene(){
  view?.setFaceMode(false,null,null);
  if(renderSafetyMap())return;
  if(bed){
-  const pp=state.plates,items=pp.trays[plate];
-  $('sceneLabel').textContent=job.settings.machine+'　·　最小间距 '+job.settings.gap+' mm　·　'+(pp.nested?'套排 '+pp.nested+' 件':'补偿后预览');
-  view?.bed(items,pp.limits,job.settings.machine,instance)
+  const pp=state.plates,items=pp.trays[plate],model=state.machines[job.settings.machine];
+  const [x0,x1,y1]=pp.limits;
+  const zoneLabel=model.exclude.length?'红色禁区':x0>0||x1<model.bed[0]||y1<model.bed[1]?'斜纹不可达':'';
+  $('sceneLabel').textContent=job.settings.machine+' · '+toolLabel(job.settings)+' Ø'+jobDiameter()+' mm　·　间距 '+job.settings.gap+' mm　·　'+(pp.nested?'套排 '+pp.nested+' 件':zoneLabel||'补偿后预览');
+  view?.bed(items,pp.limits,job.settings.machine,instance,model)
  }else if(part){
   if(isPhoto()){showPhoto(part,empty);return}
   if(!view){$('sceneLabel').textContent='三维视图不可用，请检查 WebView2 或切换到图片。';return}
@@ -343,12 +344,13 @@ function summary(){
  let p=picked(),q=p.reduce((s,a)=>s+a.qty,0),n=p.reduce((s,a)=>s+a.qty*(a.geo?.holes.filter(h=>h.delta).length||0),0);
  $('summary').innerHTML='<b>'+p.length+' 款 / '+q+' 件</b><span>扩孔 '+n+' 段</span><span>'+(state.plates?state.plates.trays.length+' 盘':'待排盘')+'</span>'+(dirty?'<span>有修改</span>':'');
  $('result').hidden=!state.result;updateAnalysisButton(p);massButton(p);
- $('projectExport').disabled=$('printExport').disabled=!state.plates;$('tray').disabled=!state.plates;$('plan').disabled=!q;$('notices').textContent='核对提示 ('+warnings().length+')'
+ $('projectExport').disabled=!state.plates;$('printExport').disabled=!state.plates||onJob().level!=='slice';$('tray').disabled=!state.plates;$('plan').disabled=!q;$('notices').textContent='核对提示 ('+warnings().length+')'
 }
 function warnings(){
  if(!job)return [];
  const manual=job.parts.filter(p=>failureOf(p)&&!p.selected);
- return Array.from(new Set([...(manual.length?['待手动 '+manual.length+' 款未参与排盘，未包含在本次导出中。']:[]),...(job.warnings||[]),...(state.plates?.nested?['已在大件空位内套排 '+state.plates.nested+' 件。请复核首层、支撑与 Brim。可在「模板与工艺」关闭套排。']:[]),...picked().flatMap(p=>[...(p.geo?.warnings||[]).map(s=>p.name+' · '+s),...(p.material_conflict?[p.name+' · '+p.material_conflict]:[]),...(failureOf(p)?[p.name+' · '+failureOf(p)]:[]),...(p.similar&&p.similar!==p.id?[p.name+' 存在相同网格，请检查用量。']:[])]),...(state.plates?.warnings||[]),...(state.plates?.trays.flat().map(it=>{const f=state.plates.faces?.[it.part]?.[flip(it.face)];return !it.rotation[0]&&!it.rotation[1]&&f&&(!f.flat||f.stable===false)?it.name+' 选定的贴床面接触有限，请复核支撑。':''}).filter(Boolean)||[])]))
+ const output=eligibility(job.settings.machine,jobDiameter());
+ return Array.from(new Set([...(output.level==='slice'?[]:[output.reason]),...(manual.length?['待手动 '+manual.length+' 款未参与排盘，未包含在本次导出中。']:[]),...(job.warnings||[]),...(state.plates?.nested?['已在大件空位内套排 '+state.plates.nested+' 件。请复核首层、支撑与 Brim。可在排盘设置中关闭套排。']:[]),...picked().flatMap(p=>[...(p.geo?.warnings||[]).map(s=>p.name+' · '+s),...(p.material_conflict?[p.name+' · '+p.material_conflict]:[]),...(failureOf(p)?[p.name+' · '+failureOf(p)]:[]),...(p.similar&&p.similar!==p.id?[p.name+' 存在相同网格，请检查用量。']:[])]),...(state.plates?.warnings||[]),...(state.plates?.trays.flat().map(it=>{const f=state.plates.faces?.[it.part]?.[flip(it.face)];return !it.rotation[0]&&!it.rotation[1]&&f&&(!f.flat||f.stable===false)?it.name+' 选定的贴床面接触有限，请复核支撑。':''}).filter(Boolean)||[])]))
 }
 function label(t,id,list,v){return '<label>'+t+'<select id="'+id+'">'+options(list,v)+'</select></label>'}
 function range(t,id,v,m=0,M=100){return '<label>'+t+'<input id="'+id+'" type="number" min="'+m+'" max="'+M+'" step="1" value="'+v+'"></label>'}
@@ -537,6 +539,10 @@ function stageTools(){
  field('qty',v=>{p.qty=+v;changed();ensureInstance();drawList();renderScene()});
  field('fill',v=>{p.infill=+v;changed()});
  field('support',v=>{p.support=v;changed()});
+ if(onJob().level==='geometry'){
+  $('support').disabled=$('fill').disabled=true;
+  $('support').title=$('fill').title='当前仅导出 STL，无填充或支撑设置。'
+ }
  $('chosen').onchange=e=>{p.selected=e.target.checked;changed();drawList();stageTools()};
  bind('source',()=>modal('零件信息','<h3>'+esc(p.name)+'</h3>'+note([p.source,p.native!==p.source?p.native:'',p.config].filter(Boolean).join(' · '),false)+note([p.reason,p.note,partMat(p),p.material_bom?'清单材质 '+p.material_bom:'','数量依据 · '+p.qty_source].filter(Boolean).join('　'),false)+(p.material_conflict?note(p.material_conflict):'')+(p.geo?.warnings||[]).map(x=>note(x)).join('')+(failureOf(p)?note(failureOf(p)):'')));
 }

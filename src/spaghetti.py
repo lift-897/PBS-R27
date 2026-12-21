@@ -9,6 +9,7 @@ speeds globally even when an object-level key survives a 3MF round trip.
 import math
 from collections import defaultdict
 import layout
+import machines
 import slicer
 
 
@@ -41,6 +42,8 @@ def _speed(cfg, key, nozzle):
 
 def export_options(item, cfg, nozzle):
     """Narrow allowlist for object metadata; never pass through arbitrary fields."""
+    if cfg.get('pbs_geometry_only'):
+        raise ValueError('仅几何模式不允许写入防炒面工艺。')
     opts = item['guard']
     if not isinstance(opts, dict):
         raise ValueError('防炒面参数格式错误，请重新排盘。')
@@ -63,6 +66,9 @@ def _room(item, tray, limits, cfg):
     x, y = item['x'], item['y']
     a, b = item['w']/2, item['d']/2
     border = min(x-a-left, right-x-a, y-b, depth-y-b)
+    for x0, y0, x1, y1 in getattr(limits, 'excluded', ()):
+        # Brim can extend in both axes around the placed footprint.
+        border = min(border, max(x0-x-a, x-a-x1, y0-y-b, y-b-y1))
     def distance(other):
         if other.get('nestedIn') and other.get('nestedIn') == item.get('id'):
             return other['nestGap']
@@ -94,10 +100,15 @@ def _profile(template, machine, nozzle):
 
 def _review(samples, cfg, machine, nozzle, support, room=None):
     """Merge risk drivers across all copies, not just the first pose."""
-    diameter = _positive(cfg['nozzle_diameter'][nozzle-1], .4) or .4
-    filament = str((cfg.get('filament_type') or [''])[0]).upper()
+    geometry_only = bool(cfg.get('pbs_geometry_only'))
+    diameters = cfg.get('nozzle_diameter')
+    if not isinstance(diameters, list) or len(diameters) < nozzle:
+        raise ValueError('当前工具的喷嘴直径未确定。')
+    diameter = _positive(diameters[nozzle-1], None)
+    machines.validate(machine, nozzle, diameter)
+    filament = '' if geometry_only else str((cfg.get('filament_type') or [''])[0]).upper()
     shrink = filament.split('-')[0] in {'ABS','ASA','PC','PA','PA6','PA12','PPA'}
-    material = str(cfg['filament_settings_id'][0]).split('@')[0].strip()
+    material = '未核验' if geometry_only else str(cfg['filament_settings_id'][0]).split('@')[0].strip()
     reasons, tips, changes, options = [], [], [], {}
     worst = None
     requested_brim = 0
@@ -139,7 +150,8 @@ def _review(samples, cfg, machine, nozzle, support, room=None):
             reasons.append((severity, key, message))
     level, _, n, f = worst
     if len(samples) > 1:
-        tips.append(f'检查了 {len(samples)} 件，重点复核第 {n} 件。确认后同款全部实例使用相同参数。')
+        tips.append(f'检查了 {len(samples)} 件，重点复核第 {n} 件。' +
+                    ('' if geometry_only else '确认后同款全部实例使用相同参数。'))
     # Keep the worst report for each cause rather than repeating 300 copies.
     distinct = {}
     for _, key, message in sorted(reasons, key=lambda r:-r[0]):
@@ -153,7 +165,11 @@ def _review(samples, cfg, machine, nozzle, support, room=None):
             label, limit = _SPEEDS[key]
             changes.append(f'非首层{label}速度上限 {limit} mm/s')
 
-    if requested_brim:
+    if geometry_only:
+        if not level:
+            reasons = ['当前几何未触发明显风险。']
+        tips.append('仅检查几何。无法验证支撑、Brim 和材料，请在 Bambu Studio 中按实际机型核对。')
+    elif requested_brim:
         mode = cfg.get('brim_type','auto_brim')
         prev = _positive(cfg.get('brim_width'), 5)
         width = min(room, requested_brim) if room is not None else requested_brim
@@ -167,11 +183,11 @@ def _review(samples, cfg, machine, nozzle, support, room=None):
             options.update(brim_type='outer_only', brim_width=str(width))
             changes.append(f'仅外侧 Brim，宽 {width} mm')
             tips.append('Brim 会增加耗材，切片后检查外沿与支撑间距。')
-    if tall:
+    if tall and not geometry_only:
         lower_speed('outer_wall_speed')
         lower_speed('inner_wall_speed')
         tips.append('可换用更宽的底面或在 Bambu Studio 手绘加固支撑。')
-    if support_needed:
+    if support_needed and not geometry_only:
         if support == 'off':
             tips.append('此款已手动关闭支撑，保留设置。请核对悬垂能否桥接或自行开启支撑。')
         else:
@@ -190,11 +206,12 @@ def _review(samples, cfg, machine, nozzle, support, room=None):
             lower_speed('support_interface_speed')
             tips.append('切片后核对支撑落点、悬垂降速和冷却，留意封闭腔内无法取出的支撑。')
     tips.append('核对实际打印板，清洁板面，检查热床调平和耗材干燥情况。')
-    if level:
+    if level and not geometry_only:
         tips.append('首层若粘附不稳，可在 Bambu Studio 将首层外墙降至 ≤30、填充 ≤60 mm/s。此为整盘设置，不会自动改动。')
     return dict(level=('low','medium','high')[level], reasons=reasons, tips=tips, changes=changes,
                 options=options, enabled=False, area=f['area'], height=f['height'], copy=n,
-                machine=machine, nozzle=nozzle, material=material, bed=cfg.get('curr_bed_type',''),
+                machine=machine, nozzle=nozzle, material=material, geometryOnly=geometry_only,
+                bed='未核验' if geometry_only else cfg.get('curr_bed_type',''),
                 overhang=f['overhang'], preview=room is None)
 
 
@@ -212,9 +229,9 @@ def preview(part, template, machine, nozzle):
         down = layout.opposite(face)
     r = _review([(1,faces[down])], cfg, machine, nozzle, part.get('support','inherit'))
     if any(a % 360 for a in pose.get('rotation',[])[:2]):
-        r.update(level='medium', changes=[], options={}, tips=[],
+        r.update(level='medium', changes=[], options={}, tips=r['tips'] if r['geometryOnly'] else [],
                  reasons=['首件有自定义倾角。上方数据仅对应倾斜前的基准面，请排盘后用实际贴床面复核。'])
-    r['tips'].insert(0, '按首件基准面初评。排盘后按实际几何、朝向及间距复核，再选择是否采用。')
+    r['tips'].insert(0, '按首件基准面初评。排盘后按实际几何、朝向及间距复核。')
     return r
 
 
@@ -232,7 +249,10 @@ def assess(plates, template, machine, nozzle):
                 # A tilted copy no longer rests on its original principal face.
                 f = layout.faces(item['path'])['-Z']
             groups[pid].append((item.get('copy',1), f))
-            margins[pid] = min(margins.get(pid,8), _room(item, tray, limits, cfg))
+            if cfg.get('pbs_geometry_only'):
+                margins[pid] = 0
+            else:
+                margins[pid] = min(margins.get(pid,8), _room(item, tray, limits, cfg))
             supports[pid] = item.get('support','inherit')
     risks={pid:_review(group, cfg, machine, nozzle, supports[pid], margins[pid])
            for pid, group in groups.items()}

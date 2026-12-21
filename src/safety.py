@@ -25,6 +25,10 @@ def audit(app):
     o = app.p["settings"]
     m = o["machine"]
     cfg = slicer.read_template(app.template(m))
+    import catalog_profiles
+    d=o.get("diameter",.4)
+    if not catalog_profiles.legacy(m,d):
+        return cfg,catalog_profiles.audit(app.pref.get("studio"),m,o["nozzle"],d,cfg)
     return cfg, trustcheck.audit(cfg, m, o["nozzle"], app.pref.get("studio"),
                                  stock=app.p.get("stock"), base=app.base_template(m))
 
@@ -107,7 +111,7 @@ def review(app):
                 blocks.append(label+" 仅点或线接触。请换面，或在可编辑工程里设计支撑。")
             elif not f["stable"]:
                 blocks.append(label+" 重心投影落在支承边界或外侧，请调整朝向。")
-            if not enabled and f["overhang"] >= max(80., f["area"]*.5):
+            if not enabled and not cfg.get('pbs_geometry_only') and f["overhang"] >= max(80., f["area"]*.5):
                 blocks.append(label+" 存在较大悬垂且支撑关闭。请换面、核对桥接或启用支撑。")
             if it["path"] not in cached:
                 cached[it["path"]] = sections(it["path"])

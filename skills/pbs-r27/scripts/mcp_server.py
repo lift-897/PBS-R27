@@ -1,0 +1,271 @@
+"""Local PBS tools, line-delimited UTF-8 MCP/stdio. No sockets, HTTP or remote services.
+
+Supports initialize (2025-11-25 and earlier) and per-request 2026-07-28 discovery.
+Each command runs in a separate copy of the bundled runtime so CAD libraries
+cannot contaminate the protocol stream or carry state into a different job.
+"""
+from concurrent.futures import ThreadPoolExecutor, TimeoutError
+from pathlib import Path
+import json
+import math
+import os
+import re
+import secrets
+import subprocess
+import sys
+
+VERSION = "2026-07-28"
+LEGACY = ("2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05")
+PREFIX = "io.modelcontextprotocol/"
+INFO = {"name":"pbs-r27", "version":"0.7.0"}
+CAPABILITIES = {"tools":{"listChanged":False}}
+SCRIPT = Path(__file__).with_name("pbs.py")
+MAX_LINE = 131072
+TOKEN = dict(type="string", pattern="^[a-f0-9]{12}$")
+TEXT = dict(type="string", minLength=1, maxLength=1024)
+FLAG = dict(type="boolean")
+POSITIVE = dict(type="integer", minimum=1)
+DIA = dict(type="number", enum=[.2,.4,.6,.8])
+DEVICE = dict(type="string", minLength=1, maxLength=32)
+REPEATED = dict(type="array", items=TEXT, minItems=1, maxItems=64)
+
+
+def choice(values):
+    return dict(type="string", enum=values.split())
+
+
+def tool(name, description, args, required=()):
+    return dict(name=name, description=description,
+                inputSchema=dict(type="object", properties=args, additionalProperties=False,
+                                 required=list(required)))
+
+
+TOOLS = [
+    tool("pbs_catalog", "PBS 设备列表。给 device 和 diameter 可查可达区、禁区、耗材及输出能力。",
+         dict(device=DEVICE,diameter=DIA)),
+    tool("pbs_run", "处理授权目录的模型。选 path、sample=true 或 job+revision。默认排盘。"
+         "仅明确要求时导出 project/STL、改孔、选件或接受建议，信任 CAD 后才传 trust_sw。"
+         "耗时操作返回 operation，用 pbs_query 查询；不发打印。",
+         dict(path=TEXT, sample=FLAG, job=TOKEN, revision=TOKEN,
+              to=choice("list inspect plan project stl"), device=DEVICE, diameter=DIA, material=TEXT,
+              infill=dict(type="integer",minimum=0,maximum=100),support=choice("inherit normal tree off"),
+              gap=dict(type="number",minimum=10,maximum=45),nest=choice("on off"),
+              mass=choice("quick sliced"), out=TEXT, background=FLAG,
+              assembly=POSITIVE, trust_sw=FLAG,selected_only=FLAG,
+              select=dict(TEXT,description="只选行，例如 1,3"),include=TEXT,exclude=TEXT,
+              part=dict(REPEATED,description="如 1:qty=2,infill=35,down=-Z"),
+              hole=dict(REPEATED,description="如 1:H001:+0.4 或 2:H003:3.4:keep"),
+              recover=dict(REPEATED,description="如 2:split 或 2:merge"),
+              guard=dict(REPEATED,description="如 2:brim，只在本次排盘生效"))),
+    tool("pbs_query", "用 job 读取摘要或明细，或用 operation 查询本次后台处理。行号从 1 开始。",
+         dict(job=TOKEN,operation=TOKEN,detail=choice("summary parts holes roots plates risks issues mass settings"),
+              row=POSITIVE, find=TEXT, filter=choice("pending selected failed flagged"),
+              offset=dict(type="integer",minimum=0),limit=dict(type="integer",minimum=1,maximum=40))),
+    tool("pbs_gui", "仅在用户要求人工操作时打开对应任务。需重新排盘，实机与路径由本人确认。",
+         dict(job=TOKEN),("job",)),
+]
+BY_NAME = {t["name"]:t for t in TOOLS}
+
+
+class RpcError(Exception):
+    def __init__(self, code, message, **kwargs):
+        self.body = dict(code=code,message=message,**kwargs)
+
+
+def check(value, message):
+    if not value:
+        raise RpcError(-32602,message)
+
+
+def validate(spec, val):
+    typ=spec["type"]
+    if typ=="object":
+        check(type(val) is dict and val.keys()<=spec["properties"].keys()
+              and set(spec["required"])<=val.keys(),"缺少参数或参数名不受支持。")
+        for k,v in val.items():
+            validate(spec["properties"][k],v)
+    elif typ=="array":
+        check(type(val) is list and spec["minItems"]<=len(val)<=spec["maxItems"],"数组参数无效。")
+        for item in val:
+            validate(spec["items"],item)
+    elif typ=="string":
+        check(type(val) is str and not set("\x00\r\n").intersection(val)
+              and spec.get("minLength",0)<=len(val)<=spec.get("maxLength",1024),"文本参数无效。")
+        check("pattern" not in spec or re.fullmatch(spec["pattern"],val),"编号无效。")
+    elif typ=="boolean":
+        check(type(val) is bool,"需要布尔参数。")
+    else:
+        check((type(val) is int or (typ=="number" and type(val) is float)) and
+              spec.get("minimum",-2**53)<=(val)<=spec.get("maximum",2**53-1)
+              and math.isfinite(val),"数字参数无效。")
+    check("enum" not in spec or val in spec["enum"],"参数值不受支持。")
+
+
+def command(name, args):
+    # Construct only known flags. Values can never be interpreted as option names.
+    a=args.copy()
+    path=None
+    if name=="pbs_catalog":
+        cmd=["catalog"]
+    elif name=="pbs_run":
+        path=a.pop("path",None)
+        check(sum(bool(v) for v in (path,a.get("sample"),a.get("job")))==1,"指定 path、sample 或 job。")
+        check(bool(a.get("job"))==bool(a.get("revision")),"续办任务须同时指定 job 和最新 revision。")
+        check(not a.get("trust_sw") or a.get("job"),"先读取清单，用户确认来源后才可调用 SOLIDWORKS。")
+        cmd=["run"]
+    elif name=="pbs_gui":
+        return ["gui",a["job"]]
+    else:
+        check("job" in a,"需要 job。")
+        cmd=["show",a.pop("job"),a.pop("detail","summary")]
+    for key,value in a.items():
+        flag="--"+key.replace("_","-")
+        if type(value) is bool:
+            if value:
+                cmd.append(flag)
+        else:
+            for token in value if isinstance(value,list) else [value]:
+                cmd.append(flag+"="+str(token))
+    if path is not None:
+        cmd.extend(("--",path))
+    check(sum(len(s)+3 for s in cmd)<24000,"请分批提交编辑参数。")
+    return cmd
+
+
+def invoke(cmd):
+    result = subprocess.run([sys.executable,"-I","-B","-X","utf8",str(SCRIPT)]+cmd,
+                            env=dict(os.environ,PBS_MCP_BRIDGE="1"),
+                            cwd=SCRIPT.parent, stdin=subprocess.DEVNULL,
+                            stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+                            creationflags=subprocess.CREATE_NO_WINDOW)
+    try:
+        data=json.loads(result.stdout.decode("utf-8").splitlines()[-1])
+        if result.returncode == 0 or data.get("ok") is False:
+            return data
+    except (ValueError, IndexError, AttributeError):
+        pass
+    return dict(ok=False,error="PBS 处理程序异常退出，请检查安装和模型。")
+
+
+class Tools:
+    def __init__(self, pool):
+        self.pool=pool
+        self.pending={}
+
+    def execute(self, name, arguments):
+        check(name in BY_NAME,"未知 PBS 工具。")
+        validate(BY_NAME[name]["inputSchema"],arguments)
+        args=arguments.copy()
+        if name=="pbs_query" and "operation" in args:
+            key=args["operation"]
+            check(len(args)==1 and key in self.pending,"操作编号无效或已取回结果。")
+            future=self.pending[key]
+            if not future.done():
+                return dict(ok=True,status="running",operation=key)
+            del self.pending[key]
+            return future.result()
+        background=args.pop("background",False)
+        cmd=command(name,args)
+        if name!="pbs_run":
+            return invoke(cmd)
+        if len(self.pending)>=16 or sum(not f.done() for f in self.pending.values())>=2:
+            return dict(ok=False,error="请先取回尚未完成的操作结果。")
+        future=self.pool.submit(invoke,cmd)
+        if not background:
+            try:
+                return future.result(timeout=10)
+            except TimeoutError:
+                pass
+        key=secrets.token_hex(6)
+        self.pending[key]=future
+        return dict(ok=True,status="running",operation=key)
+
+
+class Server:
+    def __init__(self, pool):
+        self.tools=Tools(pool)
+        self.legacy=False
+        self.initialized=False
+
+    def dispatch(self, method, params):
+        meta=params.get("_meta",{})
+        check(isinstance(meta,dict),"Invalid _meta")
+        modern=PREFIX+"protocolVersion" in meta
+        if modern:
+            version=meta[PREFIX+"protocolVersion"]
+            if version!=VERSION:
+                raise RpcError(-32022,"Unsupported protocol version",
+                               data={"supported":[VERSION,*LEGACY],"requested":version})
+            check(isinstance(meta.get(PREFIX+"clientCapabilities"),dict),"Missing clientCapabilities")
+        elif method=="initialize":
+            version=params.get("protocolVersion")
+            check(type(version) is str,"Missing protocolVersion")
+            self.legacy=True
+            return dict(protocolVersion=version if version in LEGACY else LEGACY[0],capabilities=CAPABILITIES,serverInfo=INFO)
+        elif method!="ping":
+            check(self.legacy and self.initialized,"Missing MCP metadata or initialization")
+        if method=="server/discover" and modern:
+            result=dict(supportedVersions=[VERSION],capabilities=CAPABILITIES)
+        elif method=="ping":
+            result={}
+        elif method=="tools/list":
+            result=dict(tools=TOOLS)
+        elif method=="tools/call":
+            name=params.get("name")
+            check(type(name) is str,"Missing tool name")
+            reply=self.tools.execute(name,params.get("arguments",{}))
+            result=dict(content=[dict(type="text",text=encode(reply))], isError=not reply.get("ok"))
+        else:
+            raise RpcError(-32601,"Method not found")
+        if modern:
+            result.update(resultType="complete", _meta={PREFIX+"serverInfo":INFO})
+        return result
+
+    def receive(self, line):
+        ident=None
+        try:
+            try:
+                msg=json.loads(line.decode("utf8"), parse_constant=lambda x: int(x))
+            except (ValueError, RecursionError):
+                raise RpcError(-32700,"Invalid JSON") from None
+            if type(msg) is not dict or msg.get("jsonrpc")!="2.0" or type(msg.get("method")) is not str:
+                raise RpcError(-32600,"Invalid Request")
+            if "id" not in msg:
+                if msg["method"]=="notifications/initialized" and self.legacy:
+                    self.initialized=True
+                return None
+            if type(msg["id"]) not in (str,int):
+                raise RpcError(-32600,"Invalid request ID")
+            ident=msg["id"]
+            params=msg.get("params",{})
+            check(type(params) is dict,"Invalid params")
+            return dict(jsonrpc="2.0",id=ident,result=self.dispatch(msg["method"],params))
+        except RpcError as e:
+            return dict(jsonrpc="2.0",id=ident,error=e.body)
+        except Exception:
+            return dict(jsonrpc="2.0",id=ident,error=dict(code=-32603,message="Internal PBS error"))
+
+
+def encode(value):
+    return json.dumps(value,ensure_ascii=False,allow_nan=False,separators=(",",":"))
+
+
+def main():
+    with ThreadPoolExecutor(max_workers=1) as pool:
+        server=Server(pool)
+        while True:
+            line=sys.stdin.buffer.readline(MAX_LINE+1)
+            if not line:
+                return
+            if len(line)>MAX_LINE:
+                while line and not line.endswith(b"\n"):
+                    line=sys.stdin.buffer.readline(MAX_LINE+1)
+                line=b"!"
+            response=server.receive(line)
+            if response:
+                sys.stdout.buffer.write(encode(response).encode("utf8", "backslashreplace")+b"\n")
+                sys.stdout.buffer.flush()
+
+
+if __name__=="__main__":
+    main()

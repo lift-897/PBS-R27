@@ -57,25 +57,30 @@ function native(){
  modal('读取原生装配实例','<p>选择根装配，按其保存的配置读取实际数量。重新读取会刷新零件清单、填充、扩孔与勾选。</p><select id="root" style="width:100%">'+job.roots.map(r=>'<option '+(r===job.root?'selected':'')+'>'+esc(r)+'</option>').join('')+'</select>'+note('仅打开来源可信的 Pack and Go。软件将调用独立 SOLIDWORKS 会话读取副本，无法保证拦截文档内的所有宏。')+'<label><input id="consent" type="checkbox"> 我已确认文件来源</label>','读取实例',()=>{if(!$('consent').checked){$('consent').focus();return false}run('native',{root:$('root').value,trust:true})})
 }
 function batch(){
- let pp=picked(),ct=pp.filter(p=>p.geo).length,hs=pp.flatMap(p=>p.geo?.holes||[]),pr=state.profiles[job.settings.machine]
+ let pp=picked(),ct=pp.filter(p=>p.geo).length,hs=pp.flatMap(p=>p.geo?.holes||[]),pr=onJob()
  if(!pp.length)return msg('还没有勾选零件')
- modal('批量设置 · 已选 '+pp.length+' 款','<div class="fields"><label>填充密度 %<input id="bf" type="number" placeholder="保持各件设置" min="0" max="100"></label>'+label('支撑','bs',{keep:'保持各件设置',...support},'keep')+label('放置朝向','bo',{keep:'保持各件设置',...faces},'keep')+label('孔径补偿','bh',{keep:'保持当前数值',accept:'采用建议，保留手动孔径',clear:'清除补偿'},'keep')+'</div>'+filletChoice(null,roundedSuggestions(hs))+note('已分析 '+ct+' / '+pp.length+' 款，共 '+hs.length+' 段孔特征（每款计一次）。普通孔通常按直径增加 0.40 mm，预孔建议 +0.30 mm。螺纹、轴承和过盈孔请逐个复核。')+note('只更改已勾选项。清除补偿会同时清除手动孔径。模板默认填充 '+pr.infill+'%，擦料塔及其余工艺保持模板设置。',false),'应用设置',()=>{
+ modal('批量设置 · 已选 '+pp.length+' 款','<div class="fields"><label>填充密度 %<input id="bf" type="number" placeholder="保持各件设置" min="0" max="100"></label>'+label('支撑','bs',{keep:'保持各件设置',...support},'keep')+label('放置朝向','bo',{keep:'保持各件设置',...faces},'keep')+label('孔径补偿','bh',{keep:'保持当前数值',accept:'采用建议，保留手动孔径',clear:'清除补偿'},'keep')+'</div>'+filletChoice(null,roundedSuggestions(hs))+note('已分析 '+ct+' / '+pp.length+' 款，共 '+hs.length+' 段孔特征（每款计一次）。普通孔通常按直径增加 0.40 mm，预孔建议 +0.30 mm。螺纹、轴承和过盈孔请逐个复核。')+note('只更改已勾选项。清除补偿会同时清除手动孔径。'+(pr.level==='geometry'?'当前仅导出 STL，不包含填充和支撑。':'模板默认填充 '+pr.infill+'%，擦料塔及其余工艺保持模板设置。'),false),'应用设置',()=>{
   let x=$('bf');if(!x.checkValidity()){x.reportValidity();return false}
   if($('bh').value==='accept'&&ct!==pp.length){alert('请先分析所有已选件。');return false}
   for(let p of pp){if(x.value!=='')p.infill=+x.value;if($('bs').value!=='keep')p.support=$('bs').value;if($('bo').value!=='keep'){p.orientation=$('bo').value;p.poses={};p.resetposes=true}}
   if($('bh').value!=='keep')applyHoles(pp,$('bh').value==='accept',$('keepRim')?.checked!==false);changed();drawInspector();drawList();renderScene()
  })
+ if(pr.level==='geometry')$('bf').disabled=$('bs').disabled=true;
  if($('roundChoice')){const update=()=>$('roundChoice').hidden=$('bh').value!=='accept';$('bh').onchange=update;update()}
 }
 function prefs(){
- const machine=job?.settings.machine||'H2D',p=state.pref,pr=state.profiles[machine];
- modal(document.querySelector('.brand-name').textContent+' · 打印与本机设置','<div class="row"><b>'+machine+' 模板</b><div class="value">'+esc(pr.name)+'</div>'+btn('replace','载入 3MF')+btn('restore','恢复')+'</div>'+
- note([pr.material,pr.bed,'层高 '+pr.layer,'模板填充 '+pr.infill+'% '+pr.pattern,'擦料塔 '+(pr.tower?'开':'关'),'支撑 '+pr.support].join(' · '),false)+
- '<small>导入可信的 Bambu Studio 全局工程设置。使用第一种耗材；旧模型、原有对象覆盖和旧排布不带入。当前支持 0.4 mm 标准打印范围和按层打印。</small>'+
+ const machine=job?.settings.machine||'H2D',p=state.pref,pr=job?onJob():state.profiles[machine];
+ const d=job?jobDiameter():.4,legacy=['H2D','H2S'].includes(machine)&&d===.4;
+ const geometry=pr.level==='geometry';
+ modal(document.querySelector('.brand-name').textContent+' · 打印与本机设置','<div class="row"><b>'+esc(machine)+' · Ø'+d+' mm</b><div class="value">'+esc(pr.name||'未载入工艺模板')+'</div>'+(legacy?btn('replace','载入 3MF')+btn('restore','恢复'):'')+'</div>'+
+ (geometry?'':note([pr.material,pr.bed,'层高 '+pr.layer,'模板填充 '+pr.infill+'% '+pr.pattern,'擦料塔 '+(pr.tower?'开':'关'),'支撑 '+pr.support].join(' · '),false))+
+ (legacy?'<small>仅导入可信的 Bambu Studio 全局工程设置和第一种耗材。忽略旧模型、对象覆盖和排布。支持 0.4 mm 标准范围、按层打印。</small>':'')+
+ (pr.level!=='slice'?note(eligibility(machine,d).reason):'')+
  (job?'<div class="fields">'+label('填充图案','pattern',patterns,job.settings.pattern)+range('最小间距 mm','gap',job.settings.gap,10,45)+range('材料单价 元/kg','price',job.settings.price,0,99999)+'</div><label class="nestControl"><input type="checkbox" id="enableNest" '+(job.settings.nest===false?'':'checked')+'> 利用通孔和开口区域套排小件</label><small>校验整个零件的垂直投影，保留最小间距。请在切片后复核支撑和 Brim。</small>':'')+
  '<div class="line"></div><div class="row"><b>输出目录</b><div class="value">'+esc(p.out)+'</div>'+btn('pickout','选择')+'</div><div class="row"><b>切片程序</b><div class="value">'+esc(p.studio||'未找到，请指定 bambu-studio.exe')+'</div>'+btn('pickapp','选择')+'</div><small>每次导出创建独立文件夹。任务副本保存在本机 %LOCALAPPDATA%\\SWPrintStudio\\jobs。请定期清理不再使用的任务。</small>',
  job?'保存设置':'完成',()=>{if(!job)return;for(let k of ['gap','price'])if(!$(k).value||!$(k).checkValidity()){$(k).reportValidity();return false}
  Object.assign(job.settings,{nest:$('enableNest').checked,pattern:$('pattern').value,gap:+$('gap').value,price:+$('price').value});changed();run('save')});
+ if(job&&geometry){$('pattern').parentNode.hidden=$('price').parentNode.hidden=true}
  bind('pickout',()=>pick('out'));bind('pickapp',()=>pick('studio'));bind('replace',()=>pick('template'));bind('restore',()=>run('restore',{machine}))
 }
 function results(){
@@ -90,12 +95,12 @@ function openDir(s){if(host)host.postMessage('show:'+s);else prompt('输出目�
 function pick(type){
  if(locked)return;
  if(type==='template'&&!confirm('只导入自己确认可信的工程。3MF 可包含自定义打印机指令，导入后会替换本机此机型的模板。继续？'))return;
- $('dialog').close();
+ if(type!=='aiAllow')$('dialog').close();
  if(host)host.postMessage('pick:'+type)
  else if(['import','template'].includes(type)){let f=$('filepick');f.value='';f.accept=type==='import'?'.zip,.stp,.step,.stl,.sldprt':'.3mf';f.onchange=()=>f.files[0]&&upload(f.files[0],type);f.click()}
  else{let p=prompt('输入本机绝对路径');if(p)onPath(type,p)}
 }
-function onPath(type,path){if(!path)return;run(type==='folder'?'import':type,{path,machine:job?.settings.machine||'H2D',trust:true})}
+function onPath(type,path){if(!path)return;if(type==='aiAllow')return confirmFolder(path);run(type==='folder'?'import':type,{path,machine:job?.settings.machine||'H2D',trust:true})}
 async function upload(file,type='import'){
  if(locked)return;
  if(type==='import'&&!/\.(zip|step|stp|sldprt|stl)$/i.test(file.name))return msg('请拖入一个 ZIP、SLDPRT、STEP 或 STL')

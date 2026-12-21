@@ -9,7 +9,8 @@ $probe=Join-Path $AppDir 'probe.py'
 Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'probe.py') -Destination $probe -Force
 $target=@('PBS R27.exe','probe.py','WebView2Loader.dll','Microsoft.Web.WebView2.WinForms.dll','Microsoft.Web.WebView2.Core.dll','runtime\python.exe','runtime\python313.dll','runtime\python313._pth')
 $target+=@(Get-ChildItem -LiteralPath (Join-Path $AppDir 'app') -Recurse -File | Where-Object { $_.FullName -notmatch '\\__pycache__\\' -and $_.Extension -in '.py','.zip','.js','.html','.json','.png','.css' } | ForEach-Object {$_.FullName.Substring($AppDir.Length+1)})
-foreach($must in @('app\engine.py','app\server.py','app\sample.zip','app\templates\H2D.json','app\templates\H2S.json','app\ui\index.html')){
+$target+=@(Get-ChildItem -LiteralPath (Join-Path $AppDir 'skills') -Recurse -File | Where-Object { $_.Extension -in '.py','.ps1','.md','.yaml','.json' } | ForEach-Object {$_.FullName.Substring($AppDir.Length+1)})
+foreach($must in @('app\machines.json','app\preset_index.json','app\ai_bridge.py','skills\pbs-r27\SKILL.md','skills\pbs-r27\scripts\mcp_server.py','app\engine.py','app\server.py','app\sample.zip','app\templates\H2D.json','app\templates\H2S.json','app\ui\index.html')){
  if($target -notcontains $must){throw "Missing $must"}
 }
 try{

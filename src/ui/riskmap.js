@@ -250,8 +250,7 @@ const riskOverlay=(()=>{
   loading.then(()=>{
    if(!live())return;
    if(!model.items.length||model.message)throw Error(model.message||'读取三维模型失败');
-   const machine=job.settings.machine,nozzle=job.settings.nozzle;
-   ctx.map=inspect(model,Number(state.profiles?.[machine]?.nozzles?.[nozzle-1])||.4);
+   ctx.map=inspect(model,jobDiameter());
    if(!ctx.map.keys.length)throw Error('未找到可供检查的三角面。');
    model.setRiskMap(ctx.map,(i,world)=>choose(ctx,ctx.map.zones[i],i,ctx.solo,world));
    describe(ctx)

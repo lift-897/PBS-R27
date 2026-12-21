@@ -4,6 +4,8 @@ The template supplies process, printer and filament settings only. No mesh, scri
 camera image, plate metadata or sliced data is imported from a Pack and Go ZIP.
 """
 import copy
+import contextlib
+import os
 import datetime
 import hashlib
 import io
@@ -37,7 +39,8 @@ PATTERNS = {'inherit','alignedrectilinear','grid','triangles','tri-hexagon',
             'cubic','line','concentric','honeycomb','3dhoneycomb','gyroid',
             'adaptivecubic','supportcubic','lightning','crosshatch','zig-zag',
             'zigzag','crosszag','lockedzag','2dlattice','hilbertcurve'}
-PROFILES = {'H2D': 'O1D', 'H2S': 'O1S'}
+import machines
+PROFILES = {m:profile['id'] for m,profile in machines.MODELS.items()}
 IMAGES = ['plate_1.png','plate_1_small.png','plate_no_light_1.png','top_1.png','pick_1.png']
 TYPES = XML + '''<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">
  <Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>
@@ -104,7 +107,8 @@ def read_template(template):
 def _configure(template,machine,nozzle):
     base = template if isinstance(template,dict) else read_template(template)
     _check(machine in PROFILES and base['printer_model']=='Bambu Lab '+machine,'机型和打印模板不匹配')
-    _check(nozzle in ((1,2) if machine=='H2D' else (1,)),'所选喷嘴不适用于这台打印机')
+    _check(not base.get('pbs_geometry_only'),'仅有几何尺寸，不能导出含工艺的工程。')
+    machines.validate(machine,nozzle,float(base['nozzle_diameter'][0]))
     cfg = copy.deepcopy(base)
     count = len(cfg['filament_ids'])
     _check(0<count<=64 and len(cfg.get('filament_settings_id',[]))==count,
@@ -115,7 +119,7 @@ def _configure(template,machine,nozzle):
     for k in ('support_filament','support_interface_filament','solid_infill_filament',
               'sparse_infill_filament','wall_filament'):
         _check(str(cfg.get(k,0)) in ('0','1'),f'模板的 {k} 指向另一卷耗材。请先在模板中确认单色打印。')
-    if machine=='H2D':
+    if len(machines.MODELS[machine]['tools'])>1:
         cfg['filament_map_mode']='Manual'
         for k, offset in [('filament_map',0),('filament_nozzle_map',1)]:
             arr=cfg.get(k) or [str(1-offset)]*count
@@ -225,10 +229,10 @@ def _model_files(job,cfg,machine,nozzle,items,pattern,stem,warnings):
             mesh.apply_translation(-mid)
             w,h,d=map(float,mesh.extents)
             x,y=float(item['x']),float(item['y'])
-            x0,x1=(0.,340.) if machine=='H2S' else ((0.,325.) if nozzle==1 else (25.,350.))
+            x0,x1,depth,zmax=machines.limits(machine,nozzle)
             heights=cfg.get('extruder_printable_height') or []
             height=heights[nozzle-1] if len(heights)>=nozzle else cfg['printable_height']
-            _check(x-w/2>=x0-.001 and x+w/2<=x1+.001 and y-h/2>=-.001 and y+h/2<=320.001 and 0<d<=float(height)+.001,
+            _check(machines.allowed(machine,nozzle,x-w/2,y-h/2,x+w/2,y+h/2) and 0<d<=min(zmax,float(height))+.001,
                    f'{label} 超出 {machine} 当前喷嘴可打印范围')
             blocks=set()
             zones=cavity_zones(mesh)
@@ -315,14 +319,59 @@ def _profiles(job,cfg):
     return ';'.join(files)
 
 
+@contextlib.contextmanager
+def _slice_slot():
+    # One background slice per Windows session across all PBS windows.
+    # Windows releases the handle when its owner exits, even after a crash.
+    if os.name != 'nt':
+        yield
+        return
+    import ctypes as ct
+    kernel=ct.WinDLL('kernel32',use_last_error=True)
+    create=kernel.CreateEventW
+    create.argtypes=[ct.c_void_p,ct.c_int,ct.c_int,ct.c_wchar_p]
+    create.restype=ct.c_void_p
+    ct.set_last_error(0)
+    handle=create(None,1,0,r'Local\PBS_R27_StudioSlice')
+    existing=ct.get_last_error()==183
+    _check(handle,'无法确认切片任务状态，请稍后重试。')
+    try:
+        _check(not existing,'已有 PBS 窗口正在切片。请在当前任务完成后再试。')
+        yield
+    finally:
+        kernel.CloseHandle(ct.c_void_p(handle))
+
+
+def _available_memory():
+    if os.name!='nt':
+        return math.inf
+    import ctypes as ct
+    class Memory(ct.Structure):
+        _fields_=[('length',ct.c_uint32),('load',ct.c_uint32)]+[
+            (key,ct.c_uint64) for key in
+            ('physical','free','commit','available','virtual','address','reserved')]
+    info=Memory()
+    info.length=ct.sizeof(info)
+    _check(ct.windll.kernel32.GlobalMemoryStatusEx(ct.byref(info)), '无法核对系统剩余内存，已停止切片。')
+    return min(info.free,info.available,info.address)
+
+
 def _run_cli(job,cfg,studio):
     args=[str(studio),'--arrange','0','--slice','1','--debug','2','--export-3mf',
           'sliced.3mf','--load-filaments',_profiles(job,cfg),'project.3mf']
-    try:
-        proc=subprocess.run(args, cwd=job, creationflags=getattr(subprocess,'CREATE_NO_WINDOW',0),
-                            capture_output=True, timeout=1200)
-    except subprocess.TimeoutExpired:
-        raise RuntimeError('Bambu Studio 切片超过 20 分钟，已中止本盘。') from None
+    with _slice_slot():
+        # Local PBS headroom rule, not a printer setting or a Studio requirement.
+        _check(_available_memory()>=2*1024**3,
+               'Windows 可用内存或可提交内存不足 2 GiB，本盘未启动切片。请先保存工作、释放内存或拆分打印盘。')
+        try:
+            proc=subprocess.run(args,cwd=job,creationflags=getattr(subprocess,'CREATE_NO_WINDOW',0),
+                                stdin=subprocess.DEVNULL,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL,timeout=1200)
+        except subprocess.TimeoutExpired:
+            raise RuntimeError('Bambu Studio 切片超过 20 分钟，已中止本盘。') from None
+        except (MemoryError,OSError) as exc:
+            raise RuntimeError('无法启动本盘切片，请核对可用内存和 Bambu Studio 安装。') from exc
+    _check(proc.returncode not in (0xC0000017,0xC000009A,0xC000012D,0xC0000005),
+           'Bambu Studio 内存不足或异常退出，本盘未通过复核。请保存工作并检查可用内存和预设。')
     report=job/'result.json'
     info=json.loads(report.read_text('utf-8-sig')) if report.exists() else {}
     _check(proc.returncode==0 and info.get('return_code')==0 and (job/'sliced.3mf').exists(),
@@ -335,7 +384,8 @@ def _thumbnails(records, machine, cfg):
     import trimesh
     import numpy as np
     from PIL import Image, ImageDraw, ImageColor
-    dim = 350 if machine=='H2D' else 340
+    width,depth=machines.MODELS[machine]['bed']
+    dim=max(width,depth)
     scale=1024/dim
     top=Image.new('RGBA',(1024,1024))
     pick=Image.new('RGBA',(512,512))
@@ -347,7 +397,7 @@ def _thumbnails(records, machine, cfg):
     for r in records:
         mesh=trimesh.load_mesh(r['path'],file_type='stl')
         points=(mesh.vertices-mesh.bounds.mean(axis=0))[:,:2]
-        points=points*np.array([1,-1])+[r['x'],dim*.5+160-r['y']]
+        points=points*np.array([1,-1])+[r['x']+(dim-width)*.5,(dim+depth)*.5-r['y']]
         points*=scale
         f=mesh.faces[mesh.face_normals[:,2]>1e-6]
         key=r['id']
@@ -461,9 +511,9 @@ def _validate_slice(z,cfg,records,machine,nozzle,info):
     box=json.loads(z.read('Metadata/plate_1.json'))
     _check({o.get('name') for o in box['bbox_objects'] if o.get('area',0)>0}==set(expected.values()),
            '部分零件没有首层接触面，需复核方向与支撑')
-    x0,x1=(0.,340.) if machine=='H2S' else ((0.,325.) if nozzle==1 else (25.,350.))
+    x0,x1,depth,_=machines.limits(machine,nozzle)
     x,y,r,t=box['bbox_all']
-    _check(x>=x0-.01 and y>=-.01 and r<=x1+.01 and t<=320.01,
+    _check(x>=x0-.01 and y>=-.01 and r<=x1+.01 and t<=depth+.01,
            '首层（含支撑）超出当前喷嘴的可打印区域，请改变排盘。')
     g=z.read(CODE)
     digest=hashlib.md5(g,usedforsecurity=False).hexdigest()
@@ -556,7 +606,15 @@ def export(template:Path, machine:str, nozzle:int, items:list, settings:dict, ou
     base=read_template(template)
     if settings.get('_approved') is not None:
         _check(settings['_approved']==base,'模板或耗材设置已变化，请重新核对。')
+    import catalog_profiles
+    diameter=settings.get('diameter',.4)
+    machines.validate(machine,nozzle,diameter)
     cfg=_configure(base,machine,nozzle)
+    _check(float(cfg['nozzle_diameter'][nozzle-1])==diameter,'喷嘴直径与所选工艺不匹配。')
+    if not catalog_profiles.legacy(machine,diameter):
+        _check(mode=='project','此组合仅可导出可编辑工程。')
+        review=catalog_profiles.audit(settings.get('studio'),machine,nozzle,diameter,base)
+        _check(review['project'],'机型或预设未通过复核。')
     stem=_name(settings.get('prefix') or f'Plate_{machine}_N{nozzle}')
     base=stem
     counter=1

@@ -1,0 +1,166 @@
+{
+  "A1 mini": {
+    "id": "N1",
+    "bed": [180, 180],
+    "exclude": [],
+    "tools": [{"nozzle": 1, "label": "单喷嘴", "limits": [0, 180, 180, 180]}],
+    "diameters": [0.2, 0.4, 0.6, 0.8],
+    "note": "",
+    "source": "BBL 02.09.00.74",
+    "link": "https://github.com/bambulab/BambuStudio/blob/v02.09.01.70/resources/profiles/BBL/machine/Bambu%20Lab%20A1%20mini%200.4%20nozzle.json"
+  },
+  "A1": {
+    "id": "N2S",
+    "bed": [256, 256],
+    "exclude": [],
+    "tools": [{"nozzle": 1, "label": "单喷嘴", "limits": [0, 256, 256, 256]}],
+    "diameters": [0.2, 0.4, 0.6, 0.8],
+    "note": "",
+    "source": "BBL 02.09.00.74",
+    "link": "https://github.com/bambulab/BambuStudio/blob/v02.09.01.70/resources/profiles/BBL/machine/Bambu%20Lab%20A1%200.4%20nozzle.json"
+  },
+  "A2L": {
+    "id": "N9",
+    "bed": [330, 320],
+    "exclude": [],
+    "tools": [{"nozzle": 1, "label": "单喷嘴", "limits": [0, 330, 320, 325]}],
+    "diameters": [0.2, 0.4, 0.6, 0.8],
+    "note": "",
+    "source": "BBL 02.09.00.74",
+    "link": "https://github.com/bambulab/BambuStudio/blob/v02.09.01.70/resources/profiles/BBL/machine/Bambu%20Lab%20A2L%200.4%20nozzle.json"
+  },
+  "P1P": {
+    "id": "C11",
+    "bed": [256, 256],
+    "exclude": [[[0, 0], [18, 0], [18, 28], [0, 28]]],
+    "tools": [{"nozzle": 1, "label": "单喷嘴", "limits": [0, 256, 256, 250]}],
+    "diameters": [0.2, 0.4, 0.6, 0.8],
+    "note": "前左角有 18 × 28 mm 禁区，按官方切片预设限高 250 mm。",
+    "source": "BBL 02.09.00.74",
+    "link": "https://github.com/bambulab/BambuStudio/blob/v02.09.01.70/resources/profiles/BBL/machine/Bambu%20Lab%20P1P%200.4%20nozzle.json"
+  },
+  "P1S": {
+    "id": "C12",
+    "bed": [256, 256],
+    "exclude": [[[0, 0], [18, 0], [18, 28], [0, 28]]],
+    "tools": [{"nozzle": 1, "label": "单喷嘴", "limits": [0, 256, 256, 250]}],
+    "diameters": [0.2, 0.4, 0.6, 0.8],
+    "note": "前左角有 18 × 28 mm 禁区，按官方切片预设限高 250 mm。",
+    "source": "BBL 02.09.00.74",
+    "link": "https://github.com/bambulab/BambuStudio/blob/v02.09.01.70/resources/profiles/BBL/machine/Bambu%20Lab%20P1S%200.4%20nozzle.json"
+  },
+  "P2S": {
+    "id": "N7",
+    "bed": [256, 256],
+    "exclude": [],
+    "tools": [{"nozzle": 1, "label": "单喷嘴", "limits": [0, 256, 256, 256]}],
+    "diameters": [0.2, 0.4, 0.6, 0.8],
+    "note": "",
+    "source": "BBL 02.09.00.74",
+    "link": "https://github.com/bambulab/BambuStudio/blob/v02.09.01.70/resources/profiles/BBL/machine/Bambu%20Lab%20P2S%200.4%20nozzle.json"
+  },
+  "P3C": {
+    "id": "N11",
+    "bed": [256, 256],
+    "exclude": [],
+    "tools": [{"nozzle": 1, "label": "固定单工具", "limits": [0, 256, 256, 260]}],
+    "diameters": [0.2, 0.4, 0.6, 0.8],
+    "note": "仅按单个固定工具排盘，换头路径与干涉须另行确认。",
+    "source": "BBL 02.09.00.89",
+    "link": "https://github.com/bambulab/BambuStudio/blob/v02.09.02.65/resources/profiles/BBL/machine/Bambu%20Lab%20P3C%200.4%20nozzle.json",
+    "specs": "https://bambulab.cn/zh-cn/p3c/specs"
+  },
+  "X1": {
+    "id": "BL-P002",
+    "bed": [256, 256],
+    "exclude": [[[0, 0], [18, 0], [18, 28], [0, 28]]],
+    "tools": [{"nozzle": 1, "label": "单喷嘴", "limits": [0, 256, 256, 250]}],
+    "diameters": [0.2, 0.4, 0.6, 0.8],
+    "note": "前左角有 18 × 28 mm 禁区，按官方切片预设限高 250 mm。",
+    "source": "BBL 02.09.00.74",
+    "link": "https://github.com/bambulab/BambuStudio/blob/v02.09.01.70/resources/profiles/BBL/machine/Bambu%20Lab%20X1%200.4%20nozzle.json"
+  },
+  "X1 Carbon": {
+    "id": "BL-P001",
+    "bed": [256, 256],
+    "exclude": [[[0, 0], [18, 0], [18, 28], [0, 28]]],
+    "tools": [{"nozzle": 1, "label": "单喷嘴", "limits": [0, 256, 256, 250]}],
+    "diameters": [0.2, 0.4, 0.6, 0.8],
+    "note": "前左角有 18 × 28 mm 禁区，按官方切片预设限高 250 mm。",
+    "source": "BBL 02.09.00.74",
+    "link": "https://github.com/bambulab/BambuStudio/blob/v02.09.01.70/resources/profiles/BBL/machine/Bambu%20Lab%20X1%20Carbon%200.4%20nozzle.json"
+  },
+  "X1E": {
+    "id": "C13",
+    "bed": [256, 256],
+    "exclude": [[[0, 0], [18, 0], [18, 28], [0, 28]]],
+    "tools": [{"nozzle": 1, "label": "单喷嘴", "limits": [0, 256, 256, 250]}],
+    "diameters": [0.2, 0.4, 0.6, 0.8],
+    "note": "前左角有 18 × 28 mm 禁区，按官方切片预设限高 250 mm。",
+    "source": "BBL 02.09.00.74",
+    "link": "https://github.com/bambulab/BambuStudio/blob/v02.09.01.70/resources/profiles/BBL/machine/Bambu%20Lab%20X1E%200.4%20nozzle.json"
+  },
+  "X2D": {
+    "id": "N6",
+    "bed": [256, 256],
+    "exclude": [],
+    "tools": [{"nozzle": 1, "label": "主热端", "limits": [0, 256, 256, 260]}, {"nozzle": 2, "label": "辅助热端", "limits": [20.5, 256, 256, 256]}],
+    "diameters": [0.2, 0.4, 0.6, 0.8],
+    "note": "主热端按官网标称 260 mm 限高，低于切片预设的 261 mm。按实际热端复核耗材。",
+    "source": "BBL 02.09.00.74",
+    "link": "https://github.com/bambulab/BambuStudio/blob/v02.09.01.70/resources/profiles/BBL/machine/Bambu%20Lab%20X2D%200.4%20nozzle.json",
+    "specs": "https://bambulab.cn/zh-cn/x2d/specs"
+  },
+  "H2D": {
+    "id": "O1D",
+    "bed": [350, 320],
+    "exclude": [],
+    "tools": [{"nozzle": 1, "label": "左喷嘴", "limits": [0, 325, 320, 320]}, {"nozzle": 2, "label": "右喷嘴", "limits": [25, 350, 320, 325]}],
+    "diameters": [0.2, 0.4, 0.6, 0.8],
+    "note": "",
+    "source": "BBL 02.09.00.74",
+    "link": "https://github.com/bambulab/BambuStudio/blob/v02.09.01.70/resources/profiles/BBL/machine/Bambu%20Lab%20H2D%200.4%20nozzle.json"
+  },
+  "H2D Pro": {
+    "id": "O1E",
+    "bed": [350, 320],
+    "exclude": [],
+    "tools": [{"nozzle": 1, "label": "左喷嘴", "limits": [0, 325, 320, 320]}, {"nozzle": 2, "label": "右喷嘴", "limits": [25, 350, 320, 325]}],
+    "diameters": [0.2, 0.4, 0.6, 0.8],
+    "note": "",
+    "source": "BBL 02.09.00.74",
+    "link": "https://github.com/bambulab/BambuStudio/blob/v02.09.01.70/resources/profiles/BBL/machine/Bambu%20Lab%20H2D%20Pro%200.4%20nozzle.json"
+  },
+  "H2S": {
+    "id": "O1S",
+    "bed": [340, 320],
+    "exclude": [],
+    "tools": [{"nozzle": 1, "label": "单喷嘴", "limits": [0, 340, 320, 340]}],
+    "diameters": [0.2, 0.4, 0.6, 0.8],
+    "note": "",
+    "source": "BBL 02.09.00.74",
+    "link": "https://github.com/bambulab/BambuStudio/blob/v02.09.01.70/resources/profiles/BBL/machine/Bambu%20Lab%20H2S%200.4%20nozzle.json"
+  },
+  "H2C": {
+    "id": "O1C2",
+    "bed": [330, 320],
+    "exclude": [],
+    "tools": [{"nozzle": 1, "label": "左喷嘴", "limits": [0, 325, 320, 320]}, {"nozzle": 2, "label": "右喷嘴", "limits": [25, 330, 320, 325]}],
+    "diameters": [0.2, 0.4, 0.6, 0.8],
+    "note": "只选一侧，按固定喷嘴核对有效范围，不自动换嘴。",
+    "source": "BBL 02.09.00.74",
+    "link": "https://github.com/bambulab/BambuStudio/blob/v02.09.01.70/resources/profiles/BBL/machine/Bambu%20Lab%20H2C%200.4%20nozzle.json",
+    "specs": "https://bambulab.cn/zh-cn/h2c/specs"
+  },
+  "H3C": {
+    "id": "N10",
+    "bed": [330, 320],
+    "exclude": [],
+    "tools": [{"nozzle": 1, "label": "固定单工具", "limits": [0, 330, 320, 325]}],
+    "diameters": [0.2, 0.4, 0.6, 0.8],
+    "note": "仅按单个固定工具排盘，换头路径与干涉须另行确认。",
+    "source": "BBL 02.09.00.74",
+    "link": "https://github.com/bambulab/BambuStudio/blob/v02.09.01.70/resources/profiles/BBL/machine/Bambu%20Lab%20H3C%200.4%20nozzle.json",
+    "specs": "https://bambulab.cn/zh-cn/h3c/specs"
+  }
+}

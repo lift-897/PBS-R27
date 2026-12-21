@@ -130,7 +130,7 @@ def improve(items,baseline,machine,nozzle,gap,reserve):
     if len(items)<2 or not all(p.get('path') for p in items):
         return baseline
     spacing=max(float(gap),float(reserve))
-    bounds=layout.limits(machine,nozzle)[:3]
+    bounds=layout.limits(machine,nozzle).xy()
     ordered=sorted(items,key=lambda p:-p['size'][0]*p['size'][1])
     turns={p['id']:p['turn'] for tray in baseline for p in tray}
     inside=set();groups={};trials=0;seen=set()

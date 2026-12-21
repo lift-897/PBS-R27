@@ -1,7 +1,7 @@
 """Single-user local beta. Jobs contain private working copies. Do not run a public server."""
 from pathlib import Path
 import zipfile, json, os, time, re, secrets, traceback, shutil, hashlib, threading, sys, datetime, math
-import importer,layout
+import importer,layout,machines,catalog_profiles
 from branding import DISPLAY_NAME
 ROOT=Path(__file__).resolve().parent
 DATA=Path(os.getenv('SWPRINT_DATA') or Path(os.environ['LOCALAPPDATA'])/'SWPrintStudio')
@@ -45,7 +45,7 @@ def result_name(s):
 def newname():
  return time.strftime('%Y%m%d-%H%M%S')+'-'+secrets.token_hex(3)
 def base_config():
- return dict(machine='H2D',nozzle=2,pattern='inherit',gap=20,price=100,nest=True)
+ return dict(machine='H2D',nozzle=2,diameter=.4,pattern='inherit',gap=20,price=100,nest=True)
 def hole_key(h):
  # Do not attach an earlier compensation to a different bore after re-indexing.
  def rounded(values):return tuple(round(float(v),4) for v in values)
@@ -102,31 +102,56 @@ class Engine:
   self.tool_result=None;self.pending_cut=None;self.mass=None
   self.cut_base={}
   self.review=self.pending_print=None
+  self._picker=None
  def progress(self,m):
   self.status['msg']=str(m)
- def base_template(self,m):
+ def diameter(self,m):
+  return self.p['settings'].get('diameter',.4) if self.p and self.p['settings']['machine']==m else .4
+ def base_template(self,m,diameter=None):
+  d=self.diameter(m) if diameter is None else diameter
+  if not catalog_profiles.legacy(m,d):
+   return catalog_profiles.template(self.jobs.parent,self.pref.get('studio'),m,d)
   return DATA/(m+'.json') if m in self.pref['custom'] and (DATA/(m+'.json')).is_file() else ROOT/'templates'/(m+'.json')
  def template(self,m):
   base=self.base_template(m)
   if not self.p or m!=self.p['settings']['machine'] or not self.p.get('stock'):return base
+  require(catalog_profiles.legacy(m,self.diameter(m)),'当前组合仅支持默认材料，请重新选择机型。')
   c=self.p['stock']
   path=safe(self.task,self.task/('filament-'+m+'.json'))
   require(c.get('base')==file_digest(base) and c.get('nozzle')==self.p['settings']['nozzle']
           and path.is_file() and file_digest(path)==c.get('digest'),'耗材预设或基础模板已改变，请重新选择耗材。')
   return path
+ def material_catalog(self,m,nozzle,diameter):
+  import filaments
+  machines.validate(m,nozzle,diameter)
+  base=self.base_template(m,diameter)
+  if catalog_profiles.legacy(m,diameter):return filaments.catalog(base,m,nozzle,self.pref.get('studio'))
+  cfg=read(base)
+  return [] if cfg.get('pbs_geometry_only') else [filaments._entry(cfg,source='studio')]
  def choose_stock(self,ident):
   import filaments
   opt=self.p['settings'];m=opt['machine'];n=opt['nozzle']
   require(isinstance(ident,str),'请选择耗材预设。')
   if ident:
+   require(catalog_profiles.legacy(m,self.diameter(m)),'该组合目前仅开放已核验的默认材料。')
    base=self.base_template(m)
    path=filaments.resolve(base,m,n,self.pref.get('studio'),ident,safe(self.task,self.task/('filament-'+m+'.json')))
    self.p['stock']=dict(id=ident,nozzle=n,base=file_digest(base),digest=file_digest(path))
   else:self.p.pop('stock',None)
   self.reset_layout()
- def profile(self,m,base=False):
-  cfg=read(self.base_template(m) if base else self.template(m))
-  return dict(name=self.pref['custom'].get(m,'内置参考工程'),material=cfg['filament_settings_id'][0].split('@')[0].strip(),nozzles=cfg['nozzle_diameter'],bed=cfg['curr_bed_type'],layer=cfg['layer_height'],infill=int(float(str(cfg['sparse_infill_density']).strip('%'))),pattern=cfg['sparse_infill_pattern'],support=cfg.get('support_type','') if cfg.get('enable_support')=='1' else '关闭',tower=cfg.get('enable_prime_tower')=='1',comp=float(cfg.get('xy_hole_compensation',0)),circle=cfg.get('enable_circle_compensation')=='1')
+ def profile(self,m,base=False,diameter=None):
+  d=self.diameter(m) if diameter is None else diameter
+  cfg=read(self.base_template(m,d) if base or diameter is not None else self.template(m))
+  if cfg.get('pbs_geometry_only'):
+   return dict(level='geometry',reason=cfg['reason'],name='几何排盘',material='未载入',nozzles=cfg['nozzle_diameter'],bed='未载入',layer=None,
+               infill=0,pattern='inherit',support='未载入',tower=None,comp=0,circle=False)
+  legacy=catalog_profiles.legacy(m,d)
+  name=self.pref['custom'].get(m,'内置参考工程') if legacy else cfg['print_settings_id']
+  return dict(name=name,material=cfg['filament_settings_id'][0].split('@')[0].strip(),nozzles=cfg['nozzle_diameter'],bed=cfg['curr_bed_type'],
+              layer=cfg['layer_height'],infill=int(float(str(cfg['sparse_infill_density']).strip('%'))),pattern=cfg['sparse_infill_pattern'],
+              support=cfg.get('support_type','') if cfg.get('enable_support')=='1' else '关闭',tower=cfg.get('enable_prime_tower')=='1',
+              comp=float(cfg.get('xy_hole_compensation',0)),circle=cfg.get('enable_circle_compensation')=='1',
+              level='slice' if legacy else 'project',reason='上机前须核对本机预设与实机。' if legacy else catalog_profiles.project_reason(m,d))
  def history(self):
   rows=[]
   for p in sorted(self.jobs.glob('*/job.json'),key=lambda p:p.stat().st_mtime,reverse=True)[:15]:
@@ -135,26 +160,36 @@ class Engine:
    except Exception:continue
   return rows
  def state(self):
-  profiles={m:self.profile(m,True) for m in ('H2D','H2S')}
+  import ai_bridge
+  studio=self.pref.get('studio')
+  # Cache the picker only. Active jobs and every export use the checked settings.
+  if self._picker is None or self._picker[0]!=studio or time.monotonic()-self._picker[1]>90:
+   devices=catalog_profiles.devices(studio)
+   profiles={m:self.profile(m,True,diameter=.4) for m in machines.MODELS}
+   self._picker=studio,time.monotonic(),devices,profiles
+  _,_,devices,base=self._picker
+  profiles=base.copy()
   materials=[];issue=''
   if self.p:
-   import filaments
    opt=self.p['settings'];m=opt['machine']
    try:
-    materials=filaments.catalog(self.base_template(m),m,opt['nozzle'],self.pref.get('studio'))
+    profiles[m]=self.profile(m,True)
     profiles[m]=self.profile(m)
+    materials=self.material_catalog(m,opt['nozzle'],opt.get('diameter',.4))
    except (OSError,ValueError,TypeError,KeyError,IndexError) as exc:
     issue=str(exc)[:160]
-  return dict(job=self.p,plates=self.plates,result=self.result,toolResult=self.tool_result,history=self.history(),sw=self.sw,pref=self.pref,profiles=profiles,materials=materials,materialIssue=issue,mass=self.mass)
+  return dict(job=self.p,plates=self.plates,result=self.result,toolResult=self.tool_result,history=self.history(),sw=self.sw,pref=self.pref,profiles=profiles,
+              machines=devices,ai=ai_bridge.state(self),materials=materials,materialIssue=issue,mass=self.mass)
  def reset_layout(self):
   self.items=None;self.plates=None;self.result=None;self.originals={};self.mass=None
  def persist(self):
   if self.p:save(self.task/'job.json',self.p)
  def prepare(self,p,task):
   p['recommendedFaceDefault']=True
+  default_fill=self.profile(p['settings']['machine'],True,diameter=p['settings'].get('diameter',.4))['infill']
   for pt in p['parts']:
    require(re.fullmatch('[a-zA-Z0-9_-]+',pt['id']),'零件标识无效')
-   pt.update(selected=pt['state']=='print',infill=self.profile(p['settings']['machine'],True)['infill'],support='inherit',orientation='auto')
+   pt.update(selected=pt['state']=='print',infill=default_fill,support='inherit',orientation='auto')
   self.p=p;self.task=task;self.reset_layout()
   self.analyze([pt for pt in p['parts'] if pt['selected'] and pt.get('path')])
  def load(self,source,name):
@@ -303,6 +338,10 @@ class Engine:
  def sync(self,d):
   if not self.p or not d.get('key'):return
   require(d['key']==self.p['key'],'项目已切换，请刷新')
+  opt=d.get('settings',self.p['settings'])
+  diameter=opt.get('diameter',self.p['settings'].get('diameter',.4))
+  machines.validate(opt['machine'],opt['nozzle'],diameter)
+  new_settings=dict(machine=opt['machine'],nozzle=opt['nozzle'],diameter=diameter,gap=float(opt['gap']),pattern=opt['pattern'],nest=opt.get('nest',True) is not False,price=max(0,min(float(opt['price']),99999)))
   changes=d.get('updates',{})
   prev=json.dumps(self.p,sort_keys=True)
   edits=[e for a in self.p['parts'] for e in hole_edits(a,changes.get(a['id'],{}))]
@@ -318,10 +357,8 @@ class Engine:
    if a.get('poses') and q<a['qty']:
     a['poses']={k:v for k,v in a['poses'].items() if int(k)<=q}
    a.update(selected=bool(t['selected']),qty=q,infill=f,support=t['support'],orientation=t['orientation'])
-  opt=d.get('settings',self.p['settings'])
-  require(opt['machine'] in ('H2D','H2S') and int(opt['nozzle']) in (1,2),'无效机型')
-  if any(self.p['settings'][k]!=opt[k] for k in ('machine','nozzle')):self.p.pop('stock',None)
-  self.p['settings']=dict(machine=opt['machine'],nozzle=int(opt['nozzle']) if opt['machine']=='H2D' else 1,gap=float(opt['gap']),pattern=opt['pattern'],nest=opt.get('nest',True) is not False,price=max(0,min(float(opt['price']),99999)))
+  if any(self.p['settings'].get(k,.4)!=new_settings[k] for k in ('machine','nozzle','diameter')):self.p.pop('stock',None)
+  self.p['settings']=new_settings
   for h,value,target,keep in edits:
    h['delta']=value
    if value and h.get('fillets'):h['keepFillet']=keep
@@ -551,11 +588,21 @@ class Engine:
   self.tool_result=None
   if op not in ('cutPreview','cutApply','risk','save'):self.cut_base.clear()
   self.sync(d)
-  if op in ('stock','weigh'):
+  if op in ('aiOpen','aiShare','aiAllow','aiRemove'):
+   import ai_bridge
+   ai_bridge.action(self,op,d)
+  elif op=='favorite':
+   m=d.get('machine')
+   require(m in machines.MODELS and type(d.get('favorite')) is bool,'收藏参数错误')
+   keep=[x for x in self.pref.get('favorites',[]) if x!=m and x in machines.MODELS]
+   self.pref['favorites']=keep+([m] if d['favorite'] else [])
+   save(self.db,self.pref)
+  elif op in ('stock','weigh'):
    require(self.p and self.p['key']==d.get('key'),'请先打开任务。')
    if op=='stock':self.choose_stock(d.get('materialId'))
    else:
     import weighing
+    require(self.profile(self.p['settings']['machine'])['level']!='geometry','没有通过核验的材料与工艺，无法估重。')
     if self.items:safety.check_plan(self)
     self.mass=weighing.slice_report(self) if d.get('slice') else weighing.estimate(self)
   elif op in ('cutPreview','cutApply','cutClear','recover','handoff','guard','risk'):self.tools(op,d)
@@ -569,6 +616,7 @@ class Engine:
    key=d['which'];require(re.fullmatch(r'[\da-f-]+',key),'项目编号错误')
    task=safe(self.jobs,self.jobs/key);p=read(task/'job.json')
    require(p['key']==key,'项目已失效')
+   opt=p['settings'];opt.setdefault('diameter',.4);machines.validate(opt['machine'],opt['nozzle'],opt['diameter'])
    if not p.get('recommendedFaceDefault'):
     # Earlier jobs used Z for every untouched part. Keep explicit non-Z axes
     # and all per-copy poses; a newly chosen Z must survive the next reopen.
@@ -623,7 +671,8 @@ class Engine:
   elif op=='save':pass
   elif op in ('template','restore'):
    import slicer
-   m=d['machine'];require(m in ('H2D','H2S'),'机型无效')
+   m=d['machine'];require(catalog_profiles.legacy(m,self.diameter(m)),'仅 H2D/H2S 0.4 标准喷嘴支持自定义模板。')
+   self._picker=None
    if op=='restore':self.pref['custom'].pop(m,None)
    else:
     f=Path(d['path']);require(d.get('trust') and f.name.lower().endswith('.3mf') and not f.name.lower().endswith('.gcode.3mf'),'只允许导入可信的未切片 3MF 工程')
@@ -638,7 +687,7 @@ class Engine:
     require(report['project'],safety.restriction(report))
     save(DATA/(m+'.json'),cfg);self.pref['custom'][m]=f.name
    if self.p and self.p['settings']['machine']==m:self.p.pop('stock',None)
-   self.reset_layout();save(self.db,self.pref)
+   self._picker=None;self.reset_layout();save(self.db,self.pref)
   elif op in ('out','studio'):
    f=Path(d['path']).resolve()
    require(f.is_dir() if op=='out' else (f.is_file() and f.name.lower()=='bambu-studio.exe'),'请选择有效的输出目录或 Bambu Studio 程序')

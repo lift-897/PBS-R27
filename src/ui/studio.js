@@ -72,9 +72,9 @@ function refreshReviews(){
 bind('safetyTab',()=>showReview('safety'));bind('holesTab',()=>showReview('holes'));bind('riskTab',()=>showReview('risk'));
 function riskInfo(r){
  const opt=job.settings,pr=state.profiles[opt.machine];
- const machine=opt.machine+(opt.machine==='H2S'?' · 单喷嘴':opt.nozzle===1?' · 左喷嘴':' · 右喷嘴');
+ const machine=esc(opt.machine+' · '+toolLabel(opt)+' Ø'+jobDiameter()+' mm');
  return '<div class="row"><b class="level '+esc(r.level)+'">'+esc(riskLabels[r.level]||'需复核')+'</b><small>'+machine+'</small></div>'+
-  '<small>'+esc(pr.material)+' · '+esc(pr.bed)+'</small>'+
+  '<small>'+(pr.level==='geometry'?'当前仅导出几何，不含工艺设置。':esc(pr.material)+' · '+esc(pr.bed))+'</small>'+
   '<div class="riskNumbers"><span>贴床面积<b>'+num(r.area)+' mm²</b></span><span>高度<b>'+num(r.height)+' mm</b></span></div>'+
   (r.reasons||[]).map(x=>note(x,r.level!=='low')).join('')+
   '<h3>本款参数</h3>'+(r.changes.length?'<ul>'+r.changes.map(x=>'<li>'+esc(x)+'</li>').join('')+'</ul>':note('当前没有可自动调整的逐件参数。',false))

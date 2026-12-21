@@ -70,6 +70,42 @@ class RiskCases(unittest.TestCase):
         self.assertNotIn('brim_type',self.review()['options'])
         self.assertIn('brim_type',self.review('H2D',1)['options'])
 
+    def test_brim_respects_hardware_keepout(self):
+        cfg = slicer.read_template(self.template)
+        cfg.update(printer_model='Bambu Lab P1S', nozzle_diameter=['0.4'])
+        self.template = self.root/'p1s.json'
+        self.template.write_text(json.dumps(cfg),encoding='utf8')
+        self.items[0].update(x=26.5, y=19)
+        self.assertNotIn('brim_type', self.review('P1S', 1)['options'])
+        self.items[0].update(x=36.5)
+        self.assertIn('brim_type', self.review('P1S', 1)['options'])
+
+    def test_geometry_only_never_proposes_or_applies_settings(self):
+        cfg = dict(pbs_geometry_only=True, printer_model='Bambu Lab X2D', filament_ids=['test'],
+                   nozzle_diameter=['0.4','0.6'], filament_type=['ABS'])
+        self.template = self.root/'x2d.json'
+        self.template.write_text(json.dumps(cfg),encoding='utf8')
+        self.plates['faces']['guarded']['-Z']['overhang'] = 300
+        r = self.review('X2D',2)
+        self.assertEqual(r['level'],'high')
+        self.assertTrue(r['geometryOnly'])
+        self.assertFalse(any(r[k] for k in ('options','changes','proposals')))
+        self.assertNotIn('高收缩',' '.join(r['reasons']))
+        self.assertIn('无法验证支撑、Brim 和材料',' '.join(r['tips']))
+        with self.assertRaises(ValueError):
+            spaghetti.apply(self.plates, ['guarded'])
+        with self.assertRaises(ValueError):
+            spaghetti.export_options(dict(guard={}),cfg,2)
+        p = dict(faces=self.plates['faces']['guarded'], orientation='Z',
+                 poses={'1':dict(face='Z',rotation=[0,25,0])})
+        preview = spaghetti.preview(p,self.template,'X2D',2)
+        self.assertIn('无法验证支撑、Brim 和材料',' '.join(preview['tips']))
+        for values in [['0.4'], ['0.4', '.5'], ['.4', 'nan'], None]:
+            cfg['nozzle_diameter'] = values
+            self.template.write_text(json.dumps(cfg),encoding='utf8')
+            with self.assertRaises(ValueError):
+                self.review('X2D',2)
+
     def test_support_material_and_previous_limits(self):
         cfg = slicer.read_template(self.template)
         cfg.update(enable_support='0', filament_type=['ABS'], outer_wall_speed=['60']*7)

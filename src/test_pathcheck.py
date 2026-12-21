@@ -6,6 +6,7 @@ from tempfile import TemporaryDirectory
 import unittest
 
 import pathcheck
+import machines
 
 
 def trace(owner, points, kind='Outer wall', width=.5):
@@ -21,13 +22,22 @@ def layer(body, z=.2):
     return f'; CHANGE_LAYER\n; Z_HEIGHT: {z}\nG1 Z{z}\n' + body
 
 
-def check(body, count=2, machine='H2D', nozzle=2):
-    template = Path(__file__).parent/'templates'/(machine+'.json')
-    cfg = json.loads(template.read_text(encoding='utf8'))
+def check(body, count=2, machine='H2D', nozzle=2, cfg=None):
+    if cfg is None:
+        template = Path(__file__).parent/'templates'/(machine+'.json')
+        cfg = json.loads(template.read_text(encoding='utf8'))
     g = ('G90\nM83\n' + body + '\n; MACHINE_END_GCODE_START\n').encode()
     records = [dict(id=101+i, label=chr(65+i)) for i in range(count)]
     result = pathcheck.inspect(g, records, machine, nozzle, cfg)
     return json.loads(json.dumps(result, allow_nan=False))
+
+
+def synthetic(machine, **overrides):
+    # Deliberately oversize the mock profile. The catalog must still constrain it.
+    data = dict(printer_model='Bambu Lab '+machine, use_relative_e_distances='1',
+                printable_height='999', initial_layer_print_height='.2')
+    data.update(overrides)
+    return data
 
 
 class Paths(unittest.TestCase):
@@ -68,6 +78,52 @@ class Paths(unittest.TestCase):
                 check(layer(trace(101, [(x, 20), (x, 50)])), 1, machine, nozzle)
         with self.assertRaisesRegex(ValueError, '打印范围'):
             check(layer(trace(101, [(44, 319.9), (66, 319.9)], 'Support')), 1)
+
+    def test_all_catalog_tools_cap_xyz(self):
+        body = trace(101, [(50,50), (60,70)])
+        for machine, model in machines.MODELS.items():
+            for tool in model['tools']:
+                nozzle = tool['nozzle']
+                left, right, top, height = tool['limits']
+                cfg = synthetic(machine)
+                with self.subTest(machine=machine, nozzle=nozzle):
+                    valid = layer(body) + layer(body, height)
+                    self.assertEqual(check(valid, 1, machine, nozzle, cfg)['layers'], 2)
+                    for x, y in [(left+.2, 55), (right-.2, 55), (50, top-.2)]:
+                        outside = trace(101, [(50,50), (x,y)])
+                        with self.assertRaisesRegex(ValueError, '打印范围'):
+                            check(layer(outside), 1, machine, nozzle, cfg)
+                    with self.assertRaisesRegex(ValueError, '高度异常'):
+                        check(layer(body) + layer(body, height+.2), 1, machine, nozzle, cfg)
+
+    def test_exclusions_all_layers_and_line_width(self):
+        # Its bounding box clips the forbidden corner, but the path does not.
+        good = trace(101, [(20,10), (20,35), (10,35)])
+        for machine in ('X1', 'X1 Carbon', 'X1E', 'P1P', 'P1S'):
+            cfg = synthetic(machine)
+            self.assertEqual(check(layer(good), 1, machine, 1, cfg)['segments'], {'model':2})
+            for role in ('Brim', 'Support interface', 'Outer wall'):
+                touch = trace(101, [(18.25,12), (18.25,20)], role)
+                with self.subTest(machine=machine, role=role):
+                    with self.assertRaisesRegex(ValueError, '第 1 层.*禁区'):
+                        check(layer(good+touch), 1, machine, 1, cfg)
+                    with self.assertRaisesRegex(ValueError, '第 2 层.*禁区'):
+                        check(layer(good)+layer(good+touch,.4), 1, machine, 1, cfg)
+            cross = trace(101, [(1,30), (20,1)])
+            with self.assertRaisesRegex(ValueError, '禁区'):
+                check(layer(cross), 1, machine, 1, cfg)
+
+    def test_local_profile_can_only_restrict(self):
+        items = layer(self.ring) + layer(self.ring,.4)
+        for cfg in [synthetic('A1'), synthetic('H2D', pbs_geometry_only=True),
+                    synthetic('H2D', extruder_printable_height=['320','.3']),
+                    synthetic('H2D', printable_height='.2', extruder_printable_height=['320','325']),
+                    synthetic('H2D', extruder_printable_height=['320'])]:
+            with self.subTest(cfg=cfg), self.assertRaises(ValueError):
+                check(items, 1, 'H2D', 2, cfg)
+        wrong_z = items.replace('G1 Z0.4', 'G1 Z0.401')
+        with self.assertRaisesRegex(ValueError, '层高'):
+            check(wrong_z, 1, 'H2D', 2, synthetic('H2D', printable_height='.4'))
 
     def test_single_label_and_support_contact(self):
         # Single-object Studio output may omit the start/stop pair.

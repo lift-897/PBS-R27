@@ -24,7 +24,7 @@ function guardDialog(first,only){
    '<details><summary>人工复核</summary>'+esc(r.tips.join(' '))+'</details></li>'
  }).join('');
  const o=job.settings,adjustable=pp.some(p=>risks[p.id].proposals.length);
- modal('防炒面检查 · '+o.machine+' '+(o.machine==='H2D'?(o.nozzle===1?'左喷嘴':'右喷嘴'):'单喷嘴'),
+ modal('防炒面检查 · '+o.machine+' '+toolLabel(o)+' Ø'+jobDiameter()+' mm',
   '<p>已排 '+state.plates.trays.length+' 盘 · '+(only?'当前款':pp.length+' 款')+(state.plates.nested?' · 套排 '+state.plates.nested+' 件':'')+'</p>'+
   (state.plates.orientationWarnings?.length?note(state.plates.orientationWarnings.join(' ')):'')+
   '<ul class="guardList guard06">'+rows+'</ul>'+note('新建议默认关闭。按勾选的参数应用于同款全部副本。重排或旋转将重置，风险仍需复核。全局工艺和擦料塔保持原设置。',false),
@@ -42,7 +42,16 @@ function guardDialog(first,only){
   sync()
  }
 }
-function exportCheck(mode){if(!locked&&state.plates)run('safety',{mode})}
+function rawGeometry(){
+ modal('仅导出纯几何',note('每件一个 STL，含已应用的孔径和镂空，不含工艺、机器指令和板上位置。',false),'导出 STL',()=>run('export',{mode:'geometry'}))
+}
+function exportCheck(mode){
+ if(locked||!state.plates)return;
+ const {level,reason}=eligibility(job.settings.machine,jobDiameter());
+ if(mode==='print'&&level!=='slice')return modal('暂不支持预切片',note(reason));
+ if(level==='geometry')return rawGeometry();
+ run('safety',{mode})
+}
 function sectionCard(z){
  const [[x,y],[X,Y]]=z.bounds,pad=Math.max(X-x,Y-y)*.05;
  const shape=lines=>lines.map(l=>'M'+l.map(v=>v.join(' ')).join('L')).join('');
@@ -52,10 +61,10 @@ function sectionCard(z){
 }
 function safetyDialog(s,mode){
  const print=mode==='print',t=s.trust,p=s.profile;
- const device=s.machine==='H2D'?(s.nozzle===1?'左喷嘴':'右喷嘴'):'单喷嘴';
+ const device=toolLabel(s);
  const can=print?s.print:s.project,extras=[...t.changes,...t.fields].filter(f=>f.source==='建议');
  const checks=print?[
-  ['machine','实机为 '+s.machine+' · '+device+' Ø'+p.nozzles[s.nozzle-1]+' mm，喷嘴类型与预设一致'],
+  ['machine','实机为 '+s.machine+' · '+device+' Ø'+jobDiameter()+' mm，喷嘴类型与预设一致'],
   ['material','实际料位、材料和预设一致 · '+p.material],
   ['plate','打印板与预设一致，已检查板面清洁、背面异物和调平'],
   ['condition','已按材料要求检查干燥状态，准备观察首层'],
@@ -65,7 +74,7 @@ function safetyDialog(s,mode){
  ]:[];
  const reasons=[...t.issues,...s.blocks];
  const notices=[...new Set([...s.notes,...warnings()])];
- const meta=[['设备',s.machine+' · '+device+' Ø'+p.nozzles[s.nozzle-1]],['材料',p.material],['打印板',p.bed],['擦料塔',p.tower?'模板开启':'模板关闭']];
+ const meta=[['设备',s.machine+' · '+device+' Ø'+jobDiameter()],['材料',p.material],['打印板',p.bed],['擦料塔',p.tower?'模板开启':'模板关闭']];
  const summary=can?(print?'待核对实机':'工程可编辑'):(s.project?'仅限可编辑工程':'仅限纯几何');
  const body='<div class="gate"><div class="gateLead"><span>'+(print?'01 / 02　切片前核对':'导出前核对')+'　·　'+state.plates.trays.length+' 盘　·　'+s.rows.length+' 件</span><b class="'+(can?'low':'high')+'">'+summary+'</b></div>'+
  '<div class="gateMeta">'+meta.map(([k,v])=>'<div><small>'+k+'</small><b>'+esc(v)+'</b></div>').join('')+'</div>'+
@@ -96,7 +105,7 @@ function safetyDialog(s,mode){
  }
  const row=$('yes').parentElement;
  row.insertAdjacentHTML('afterbegin',btn('rawSTL','仅导出 STL','flat')+(print&&s.project?btn('toProject','转可编辑工程','soft'):''));
- bind('rawSTL',()=>modal('仅导出纯几何',note('每件一个 STL，含已应用的孔径和镂空，不含工艺、机器指令和板上位置。',false),'导出 STL',()=>run('export',{mode:'geometry'})));
+ bind('rawSTL',rawGeometry);
  bind('toProject',()=>safetyDialog(s,'project'))
 }
 function pathDialog(d){

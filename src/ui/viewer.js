@@ -462,11 +462,11 @@ window.ModelView=class ModelView {
     for(const i of this.items)if(i.id)i.obj.material.color.setHex(i.id===id?selectedPart:i.color);
     this.queue();
   }
-  async bed(tray,limits,machine,id){
+  async bed(tray,limits,machine,id,model){
     this.chosen=id;
     this.clear();this.mode='bed';const token=this.epoch;
     if(!tray?.length||!limits){this.message='暂无排盘数据';return}
-    const [a,b,h]=limits,w=b-a;
+    const [a,b,y1]=limits,[w,h]=model?.bed||[b,y1];
     this.message='正在读取排盘…';this.machine=machine;
     try{
       const cache=new Map(),stamp=Date.now();
@@ -478,7 +478,13 @@ window.ModelView=class ModelView {
       const heights=items.map(g=>g.boundingBox.getSize(new V()).z);
       this.size=new V(w,h,Math.max(...heights));
       this.ground(w,h,-this.size.z/2-.08,10,true);
-      tray.forEach((it,i)=>this.show(items[i],new V(it.x-(a+b)/2,it.y-h/2,(heights[i]-this.size.z)/2),i,it.id));
+      // Bed coordinates are absolute, including the margins inaccessible to a tool.
+      const zones=this.floor.zones=[];
+      if(a>0)zones.push({points:[[0,0],[a,0],[a,h],[0,h]]});
+      if(b<w)zones.push({points:[[b,0],[w,0],[w,h],[b,h]]});
+      if(y1<h)zones.push({points:[[a,y1],[b,y1],[b,h],[a,h]]});
+      for(const points of model?.exclude||[])zones.push({points,excluded:true});
+      tray.forEach((it,i)=>this.show(items[i],new V(it.x-w/2,it.y-h/2,(heights[i]-this.size.z)/2),i,it.id));
       this.selectBed(this.chosen);
       this.message='';this.reset();this.onReady?.({mode:'bed',key:this.chosen});
     }catch(e){if(token===this.epoch){this.message=e.message;this.queue()}}
@@ -563,12 +569,34 @@ window.ModelView=class ModelView {
     c.fillStyle=patches.length?'#70f9dd':orange;c.fillText(label,this.W/2,this.H-53);
     c.restore();
   }
+  drawZones(ctx){
+    const {w,h,z,zones}=this.floor;
+    for(const {points,excluded} of zones){
+      const shape=new Path2D();
+      points.forEach(([u,v],i)=>{
+        const [x,y]=this.project(new V(u-w/2,v-h/2,z));
+        if(i)shape.lineTo(x,y);else shape.moveTo(x,y)
+      });
+      shape.closePath();
+      ctx.save();
+      ctx.fillStyle=excluded?'#eb61599e':'#995d284d';
+      ctx.strokeStyle=excluded?'#ffabab':'#efb26fcc';
+      ctx.lineWidth=1.5;ctx.fill(shape);ctx.stroke(shape);
+      if(!excluded){
+        ctx.clip(shape);ctx.beginPath();
+        for(let x=0;x<this.W+this.H;x+=10){ctx.moveTo(x,0);ctx.lineTo(x-this.H,this.H)}
+        ctx.stroke()
+      }
+      ctx.restore()
+    }
+  }
   draw(){
     if(this.dead||!this.W||!this.H)return;
     this.camera.updateMatrixWorld();
     const c=this.pen;
     c.clearRect(0,0,this.W,this.H);
     if(this.renderer)this.renderer.render(this.scene,this.camera);else this.paint(c);
+    if(this.floor?.zones?.length)this.drawZones(c);
     this.hits=[];
     const dir=this.camera.position.clone().sub(this.controls.target).normalize();
     if(this.riskMap){

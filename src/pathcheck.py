@@ -11,11 +11,11 @@ import math
 
 import numpy as np
 import shapely
+import machines
 
 
 # This is a local reminder threshold, not a printer specification.
 _REVIEW_MM = 5.
-_LIMITS = {('H2D', 1): (0., 325.), ('H2D', 2): (25., 350.), ('H2S', 1): (0., 340.)}
 _ROLE = {'model': '模型', 'support': '支撑', 'brim': 'Brim'}
 _BEGIN = b'; start printing object, unique label id: '
 _END = b'; stop printing object'
@@ -54,14 +54,21 @@ class _Traces:
         return float(dist.min()) - self.r - other.r
 
 
-def _layer(index, groups, names, limits):
-    left, right = limits
+def _layer(index, groups, names, limits, zones):
+    left, right, top, _ = limits
     traces = []
     contact = set()
     for (owner, role, radius), segments in groups.items():
         t = _Traces(names[owner], role, radius, segments)
-        if t.x0 < left-.001 or t.x1 > right+.001 or t.y0 < -.001 or t.y1 > 320.001:
+        if t.x0 < left-1e-6 or t.x1 > right+1e-6 or t.y0 < -1e-6 or t.y1 > top+1e-6:
             raise ValueError(f'第 {index} 层 {t.label} 的{_ROLE[role]}挤出路径超出当前喷嘴打印范围。')
+        for zone in zones:
+            x0, y0, x1, y1 = zone.bounds
+            if t.x1 < x0 or t.y1 < y0 or t.x0 > x1 or t.y0 > y1:
+                continue
+            # The bounding box may span a keep-out without any deposition in it.
+            if np.any(shapely.distance(t.lines, zone) <= t.r + 1e-6):
+                raise ValueError(f'第 {index} 层 {t.label} 的{_ROLE[role]}挤出路径进入打印禁区。')
         if role != 'brim':
             contact.add(owner)
         traces.append(t)
@@ -105,13 +112,19 @@ def _number(token):
 
 def inspect(g, records, machine, nozzle, cfg):
     """Return JSON-safe path statistics; refuse printing when unverifiable."""
-    limits = _LIMITS.get((machine, nozzle))
-    if not limits or str(cfg.get('use_relative_e_distances')) != '1':
+    limits = machines.limits(machine, nozzle)
+    if (cfg.get('pbs_geometry_only') or cfg.get('printer_model') != 'Bambu Lab '+machine
+            or str(cfg.get('use_relative_e_distances')) != '1'):
         raise ValueError('机型、喷嘴或挤出模式不支持路径检查。')
-    heights = cfg.get('extruder_printable_height') or []
-    if heights and len(heights) < nozzle:
+    zones = [shapely.Polygon(points) for points in machines.MODELS[machine]['exclude']]
+    heights = cfg.get('extruder_printable_height', [])
+    if not isinstance(heights, list) or (heights and len(heights) < nozzle):
         raise ValueError('缺少当前喷嘴的最大打印高度。')
-    height = _number(heights[nozzle-1] if heights else cfg.get('printable_height'))
+    height = min(limits[3], _number(cfg.get('printable_height')))
+    if heights:
+        height = min(height, _number(heights[nozzle-1]))
+    if height <= 0:
+        raise ValueError('机型或喷嘴的最大打印高度无效。')
     first_z = _number(cfg.get('initial_layer_print_height'))
     names = {str(r['id']).encode('ascii'): r['label'] for r in records}
     if not names or len(set(names.values())) != len(records):
@@ -131,7 +144,7 @@ def inspect(g, records, machine, nozzle, cfg):
     stats = {'warnings': [], 'first_layer_gap_mm': None, 'closest_parts': []}
 
     def finish():
-        gap, parts = _layer(layer, groups, names, limits)
+        gap, parts = _layer(layer, groups, names, limits, zones)
         if layer == 1:
             stats['first_layer_segments'] = dict(counts)
             stats['closest_parts'] = parts
@@ -159,7 +172,7 @@ def inspect(g, records, machine, nozzle, cfg):
         if line.startswith(b';'):
             if line.startswith(b'; Z_HEIGHT:'):
                 h = _number(line.split(b':', 1)[1])
-                if got_z or not layer_z < h <= height+.001:
+                if got_z or not layer_z < h <= height+1e-6:
                     raise ValueError(f'第 {layer} 层高度异常，请复核喷嘴与机型。')
                 if layer == 1 and abs(h-first_z) > .001:
                     raise ValueError('首层路径高度与当前设置不符。')
@@ -196,7 +209,7 @@ def inspect(g, records, machine, nozzle, cfg):
             continue
         if cmd not in (b'G0', b'G1', b'G2', b'G3'):
             raise ValueError('模型层含无法复核的运动指令，请在 Bambu Studio 检查切片。')
-        oldx, oldy = x, y
+        oldx, oldy, oldz = x, y, z
         e = 0.
         for token in tokens:
             key = token[:1]
@@ -217,7 +230,9 @@ def inspect(g, records, machine, nozzle, cfg):
         if (x, y) == (oldx, oldy):
             continue  # stationary unretract
         if (owner is None or role is None or line_width is None or not got_z
-                or None in (oldx, oldy, x, y, z) or abs(z-layer_z) > .002):
+                or None in (oldx, oldy, oldz, x, y, z)
+                or not (0 < min(oldz,z) and max(oldz,z) <= height+1e-6)
+                or max(abs(oldz-layer_z), abs(z-layer_z)) > .002):
             raise ValueError(f'第 {layer} 层挤出路径的零件、线宽、坐标或层高无法确认。')
         groups[owner, role, line_width/2].append((oldx, oldy, x, y))
         if role == 'model':

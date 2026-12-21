@@ -3,6 +3,7 @@ import math, random, itertools
 from collections import OrderedDict
 from copy import deepcopy
 import hashlib, threading
+import machines
 
 _MARGIN=10.0
 _EPS=1e-7
@@ -247,11 +248,18 @@ def pose(path,face,dst,rotation=None,*,initial_turn=False,contacts=None,build_li
  mesh.export(dst)
  return mesh.extents.tolist(),face
 
+class _Bounds(list):
+ """Preserve the legacy four-number wire format; keep obstacles for the solver."""
+ def __init__(self,values,excluded):
+  super().__init__(values)
+  self.excluded=excluded
+
+ def xy(self):
+  return _Bounds(self[:3],self.excluded)
+
 def limits(machine,nozzle):
- if machine=='H2D' and nozzle in (1,2):
-  return [0,325,320,320] if nozzle==1 else [25,350,320,325]
- if machine=='H2S' and nozzle==1:return [0,340,320,340]
- raise ValueError('机型与喷嘴不匹配')
+ return _Bounds(machines.limits(machine,nozzle),machines.exclusion_boxes(machine))
+
 def _fits(a,b):
  return a[0]>=b[0] and a[1]>=b[1] and a[2]<=b[2] and a[3]<=b[3]
 def cut(rects,used):
@@ -279,10 +287,23 @@ def _footprint(item,turn):
  x,y=item['size'][:2]
  return (y,x) if turn else (x,y)
 
+def _free_regions(bounds,gap):
+ # The rectangle solver places coordinates relative to (left+margin, margin)
+ # and pads each part only on its top and right. Apply the bed-edge margin
+ # around each hardware exclusion, compensating for that one-sided padding.
+ l,r,h=bounds[:3]
+ free=[(0,0,r-l-2*_MARGIN+gap,h-2*_MARGIN+gap)]
+ for x,y,x1,y1 in getattr(bounds,'excluded',()):
+  free=cut(free,(x-l-2*_MARGIN-gap,y-2*_MARGIN-gap,x1-l,y1))
+ return free
+
 def _fits_build(p,build_limits):
- l,r,h,z=build_limits
- wmax=r-l-2*_MARGIN;dmax=h-2*_MARGIN
- return p['size'][2]<=z+_EPS and any(w<=wmax+_EPS and d<=dmax+_EPS for w,d in (_footprint(p,t) for t in _turns(p)))
+ if p['size'][2]>build_limits[3]+_EPS:return False
+ for x,y,r,t in _free_regions(build_limits,0):
+  for turn in _turns(p):
+   w,d=_footprint(p,turn)
+   if w<=r-x+_EPS and d<=t-y+_EPS:return True
+ return False
 
 def _validate(items,machine,nozzle,gap):
  if not 8<=gap<=45:raise ValueError('间距应在 8 至 45 mm')
@@ -294,12 +315,15 @@ def _validate(items,machine,nozzle,gap):
    raise ValueError(p['name']+' 的尺寸无效，请先检查网格。')
   if not _fits_build(p,build_limits):
    raise ValueError(p['name']+' 超出所选喷嘴可用空间，请换朝向或另行拆分。')
- return tuple(build_limits[:3])
+ return build_limits.xy()
 
 def _inside(p,limits):
  l,r,h=limits
  return (l+_MARGIN+p['w']/2-_EPS<=p['x']<=r-_MARGIN-p['w']/2+_EPS
-     and _MARGIN+p['d']/2-_EPS<=p['y']<=h-_MARGIN-p['d']/2+_EPS)
+     and _MARGIN+p['d']/2-_EPS<=p['y']<=h-_MARGIN-p['d']/2+_EPS
+     and all(p['x']+p['w']/2<=x-_MARGIN+_EPS or p['x']-p['w']/2>=x1+_MARGIN-_EPS
+             or p['y']+p['d']/2<=y-_MARGIN+_EPS or p['y']-p['d']/2>=y1+_MARGIN-_EPS
+             for x,y,x1,y1 in getattr(limits,'excluded',())))
 
 def _apart(a,b,gap):
  if a.get('nestedIn')==b.get('id','') or b.get('nestedIn')==a.get('id',''):
@@ -322,6 +346,10 @@ def _nearest(p,others,limits,gap):
  # A nearest centre lies at the clamped X or along a forbidden box boundary.
  xs={min(xhi,max(xlo,x0))}
  boxes=[]
+ for x,y,r,t in getattr(limits,'excluded',()):
+  dx=halfw+_MARGIN;dy=halfd+_MARGIN
+  boxes.append((y-dy,t+dy,x-dx,r+dx))
+  xs.update(v for v in (x-dx,r+dx) if xlo-_EPS<=v<=xhi+_EPS)
  for q in others:
   dx=halfw+q['w']/2+gap
   dy=halfd+q['d']/2+gap
@@ -391,13 +419,14 @@ def arrange(items,machine,nozzle,gap,*,nest=True,reserve=0):
   return regular
 
 def _rectangles(items,machine,nozzle,gap):
- l,r,h=_validate(items,machine,nozzle,gap)
- W=r-l-2*_MARGIN+gap;H=h-2*_MARGIN+gap
+ bounds=_validate(items,machine,nozzle,gap)
+ l,r,h=bounds
+ empty=_free_regions(bounds,gap)
  def run(order,mode):
   trays=[];free=[]
   for p in order:
    choices=[]
-   for j,boxes in enumerate(free+[[ (0,0,W,H) ]]):
+   for j,boxes in enumerate(free+[empty]):
     if j<len(trays) and len(trays[j])>=256:continue
     for x,y,a,b in boxes:
      for turned in _turns(p):
@@ -408,7 +437,7 @@ def _rectangles(items,machine,nozzle,gap):
       choices.append((score,turned,j,x,y,w,d))
     if choices:break
    _,turned,j,x,y,w,d=min(choices)
-   if j==len(trays):trays.append([]);free.append([(0,0,W,H)])
+   if j==len(trays):trays.append([]);free.append(empty)
    free[j]=cut(free[j],(x,y,x+w+gap,y+d+gap))
    trays[j].append(dict(p,x=x+w/2,y=y+d/2,w=w,d=d,turn=turned))
   area=0
@@ -416,8 +445,17 @@ def _rectangles(items,machine,nozzle,gap):
    sx=max(a['x']+a['w']/2 for a in tray)
    sy=max(a['y']+a['d']/2 for a in tray)
    area+=sx*sy+.12*(sx-sy)**2
+   dx,dy=(r+l-sx)/2,(h-sy)/2
+   if bounds.excluded:
+    # A centred group may cross a keep-out. The original, unshifted
+    # placement was constructed in the free regions and is always safe.
+    minx=min(a['x']-a['w']/2 for a in tray)
+    miny=min(a['y']-a['d']/2 for a in tray)
+    dx-=minx/2;dy-=miny/2
+    if not all(_inside(dict(a,x=a['x']+dx,y=a['y']+dy),bounds) for a in tray):
+     dx,dy=l+_MARGIN,_MARGIN
    for a in tray:
-    a['x']+=(r+l-sx)/2;a['y']+=(h-sy)/2
+    a['x']+=dx;a['y']+=dy
   return (len(trays),round(area,4),sum(p['turn'] for t in trays for p in t)),trays
  variants=[]
  rnd=random.Random(741)
@@ -426,7 +464,7 @@ def _rectangles(items,machine,nozzle,gap):
   for mode in range(4 if len(items)<90 else 2):variants.append(run(order,mode))
  best=min(variants,key=lambda e:e[0])[1]
  for tray in best:
-  if not _valid(tray,(l,r,h),gap):raise RuntimeError('排盘间距或边界检查异常')
+  if not _valid(tray,bounds,gap):raise RuntimeError('排盘间距或边界检查异常')
  return best
 def turn90(source,dest):
  import trimesh,numpy as np

@@ -1,16 +1,17 @@
 <!doctype html>
-<html lang="zh-CN"><head><meta charset="utf-8"><meta name="color-scheme" content="dark"><meta name="viewport" content="width=device-width, initial-scale=1"><title>{{PRODUCT}} · 内测版 0.6.0</title><link rel="icon" type="image/png" href="brand.png"><link rel="stylesheet" href="style.css"><link rel="stylesheet" href="studio.css"><link rel="stylesheet" href="riskmap.css"><link rel="stylesheet" href="safety.css"></head>
+<html lang="zh-CN"><head><meta charset="utf-8"><meta name="color-scheme" content="dark"><meta name="viewport" content="width=device-width, initial-scale=1"><title>{{PRODUCT}} · 内测版 0.7.0</title><link rel="icon" type="image/png" href="brand.png"><link rel="stylesheet" href="style.css"><link rel="stylesheet" href="studio.css"><link rel="stylesheet" href="riskmap.css"><link rel="stylesheet" href="safety.css"><link rel="stylesheet" href="device.css"></head>
 <body>
 <header>
 <button class="brand" id="brand" title="返回首页" aria-label="{{PRODUCT}} · 返回首页">
  <img class="brand-mark" src="brand.png" alt="" width="44" height="44" draggable="false">
- <span class="brand-name">{{PRODUCT}}</span><small>BETA 0.6.0</small>
+ <span class="brand-name">{{PRODUCT}}</span><small>BETA 0.7.0</small>
 </button>
 <div id="project"></div>
 <div class="right">
  <button id="new"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M10 4v12M4 10h12"/></svg>导入</button>
  <button id="save" hidden><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M3 3h11l3 3v11H3zM6 3v5h7V3m-7 14v-6h8v6"/></svg>保存任务</button>
  <button id="clearWorkspace" hidden title="保存到最近任务，清空当前工作区并回到首页"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M12 8l5-6M3 14l5-7 7 5-4 5H3L1 16zM6 17l2-3m2 3 1-2M12 17h6"/></svg>清空工作区</button>
+ <button id="aiConnect" title="AI 任务交接、连接配置与目录授权"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M9 5 5 13m6-8 4 8M6 15h8"/><circle cx="10" cy="4" r="2.5"/><circle cx="4" cy="15" r="2.5"/><circle cx="16" cy="15" r="2.5"/></svg>AI 接入</button>
  <button id="settings"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9.4 4.5 10 2h4l.6 2.5 2.6 1.6 2.6-.7 2 3.5-1.9 1.9v2.6l1.9 1.8-2 3.5-2.6-.8-2.6 1.6L14 22h-4l-.6-2.5-2.6-1.6-2.6.8-2-3.5 1.9-1.8v-2.6L2.2 9l2-3.6 2.6.7Z"/><circle cx="12" cy="12" r="3.4"/></svg>设置</button>
 </div>
 </header>
@@ -49,5 +50,5 @@
 <dialog id="dialog"><div id="modal"></div></dialog>
 <div id="working" hidden><div><div class="spin"></div><b id="busyTitle"></b><p id="busyMsg"></p><span id="busyElapsed"></span><small>文件在本机处理，原始工程保持不变</small></div></div>
 <input hidden type="file" id="filepick">
-<script src="three.min.js"></script><script src="orbit.js"></script><script src="viewer.js"></script><script src="main.js"></script><script src="faceEditor.js"></script><script src="studio.js"></script><script src="riskmap.js"></script><script src="safety.js"></script><script src="weigh.js"></script><script src="actions.js"></script>
+<script src="three.min.js"></script><script src="orbit.js"></script><script src="viewer.js"></script><script src="main.js"></script><script src="device.js"></script><script src="faceEditor.js"></script><script src="studio.js"></script><script src="riskmap.js"></script><script src="safety.js"></script><script src="weigh.js"></script><script src="actions.js"></script>
 </body></html>
