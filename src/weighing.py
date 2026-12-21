@@ -71,6 +71,10 @@ def combine(app,plates):
 
 
 def slice_report(app):
+    import safety
+    approved,trust=safety.audit(app)
+    if not trust['print']:
+        raise ValueError(safety.restriction(trust))
     if not app.items:
         raise ValueError('请先自动排盘。')
     studio=app.pref.get('studio') or ''
@@ -86,7 +90,7 @@ def slice_report(app):
         for n,items in enumerate(app.items,1):
             def notify(text):
                 app.progress(f'重量复核 · 第 {n} / {len(app.items)} 盘 · '+text)
-            settings=dict(opt,studio=studio,mode='print',slice=True,prefix=f'weight_{n}')
+            settings=dict(opt,studio=studio,_approved=approved,mode='print',slice=True,prefix=f'weight_{n}')
             stat=slicer.export(template,machine,opt['nozzle'],items,settings,folder,notify)
             if not stat['sliced']:
                 raise ValueError(f'第 {n} 盘切片复核失败 · '+(stat.get('slice_error') or '请检查模板或排盘'))

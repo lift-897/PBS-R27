@@ -80,24 +80,13 @@ function prefs(){
 }
 function results(){
  const r=state.result, all=r.stats,sec=all.reduce((s,a)=>s+a.seconds,0),g=all.reduce((s,a)=>s+a.grams,0),good=all.filter(a=>a.sliced).length;
+ if(r.mode==='geometry')return modal('纯几何已导出',note('共 '+all.flatMap(a=>a.files).length+' 个独立 STL，仅含几何和单件朝向，不含机器指令、板上位置与工艺。须在可信切片器中重新设置。',false)+'<p>'+esc(r.path)+'</p>','打开输出目录',()=>openDir(r.path));
  const heading=r.mode==='project'?'可编辑工程已导出 · '+all.length+' 盘':good===all.length?'上机文件已导出 · '+good+' 盘':'切片通过 '+good+' / '+all.length+' 盘';
  modal(heading,(state.mass?.mode==='sliced'?massCards(state.mass):'')+(good?'<p><b>已切片合计　'+g.toFixed(2)+' g　·　'+Math.floor(sec/3600)+' 小时 '+Math.round(sec%3600/60)+' 分</b><br>按设定材料单价约 ¥'+(g*job.settings.price/1000).toFixed(2)+'</p>':'')+
  all.map((a,i)=>'<h3>第 '+(i+1)+' 盘　'+(a.sliced?'切片已校验':a.files.length?'可编辑工程':'未生成上机文件')+'</h3>'+(a.files.length?note(a.files.join('　'),false):'')+a.warnings.map(w=>note(w)).join('')).join('')+
  '<p>'+esc(r.path)+'</p>'+note('没有发送给打印机。正式打印前请检查零件数量、实际喷嘴、耗材、支撑和第一层。',false),'打开输出目录',()=>openDir(r.path))
 }
 function openDir(s){if(host)host.postMessage('show:'+s);else prompt('输出目录',s)}
-function exportCheck(mode){
- const print=mode==='print';
- const m=job.settings.machine,n=job.settings.nozzle,t=state.profiles[m];
- if(!state.plates)return;
- modal((print?'导出上机文件':'导出可编辑工程')+' · '+state.plates.trays.length+' 盘','<p>'+esc(m+'  ·  '+(m==='H2D'?(n===1?'左':'右'):'单')+'喷嘴  ·  '+t.material+'  ·  '+(print?'.gcode.3mf':'.3mf'))+'</p>'+
- note(print?'调用本机 Bambu Studio 切片。仅输出校验通过的上机文件，不发送到打印机。':'保留模型、摆放及逐件参数，可在 Bambu Studio 继续编辑。此文件需要切片后才能上机。',false)+
- note('擦料塔保持模板的「'+(t.tower?'开启':'关闭')+'」设置。沿用模板全局参数，按所选喷嘴、逐件填充、支撑和已确认的防炒面调整导出。',false)+
- guardExportNote()+
- (warnings().length?'<div style="max-height:160px;overflow:auto">'+warnings().map(w=>note(w)).join('')+'</div>':'')+
- '<p class="muted">输出至 '+esc(state.pref.out)+'</p><label><input type="checkbox" id="confirmed"> 我已核对打印件数量、朝向、孔补偿、耗材和喷嘴</label>','开始导出',()=>{
- if(!$('confirmed').checked){$('confirmed').focus();return false}run('export',{mode})})
-}
 function pick(type){
  if(locked)return;
  if(type==='template'&&!confirm('只导入自己确认可信的工程。3MF 可包含自定义打印机指令，导入后会替换本机此机型的模板。继续？'))return;

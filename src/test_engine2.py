@@ -24,8 +24,22 @@ def snapshot(app):
     return dict(key=app.p['key'],settings=deepcopy(app.p['settings']),updates=updates)
 
 
+def reviewed_export(app, data):
+    app.action('safety',data)
+    report=app.tool_result
+    assert report['print'], (report['blocks'],report['trust']['issues'])
+    checks={k:True for k in ('machine','material','plate','condition','cavities','risks','defaults')}
+    app.action('export',dict(data,ticket=report['token'],confirmed=True,checks=checks))
+    assert not app.result and app.pending_print
+    app.action('releasePrint',dict(data,token=app.tool_result['token'],confirmed=True))
+
+
 def run(app,op,**extra):
-    app.action(op,{**snapshot(app),**extra})
+    data={**snapshot(app),**extra}
+    if op=='export' and extra.get('mode')=='print':
+        reviewed_export(app,data)
+    else:
+        app.action(op,data)
     app.persist()
 
 
@@ -160,11 +174,14 @@ def main(data):
     run(app,'rotate',id=id2,face='Z',rotation=[0,0,90])
     assert app.result is None
     assert plate_state(app)[id2][2]==[0,0,90]
-    with patch.object(slicer,'_run_cli',side_effect=RuntimeError('forced CLI failure')):
-        run(app,'export',mode='print')
-    metrics=app.result['stats'][0]
-    assert not metrics['files'] and not metrics['sliced'] and 'forced CLI failure' in metrics['slice_error']
-    assert not list(Path(app.result['path']).glob('*.3mf'))
+    previous=set(Path(app.pref['out']).rglob('*.3mf'))
+    if '--skip-cli' not in sys.argv:
+        with patch.object(slicer,'_run_cli',side_effect=RuntimeError('forced CLI failure')):
+            try:run(app,'export',mode='print')
+            except ValueError as exc:assert 'forced CLI failure' in str(exc),exc
+            else:raise AssertionError('Failed slice was released')
+        assert app.result is None and app.pending_print is None
+        assert set(Path(app.pref['out']).rglob('*.3mf'))==previous
     print('PASS failed print-only leaves no fallback .3mf',flush=True)
     if '--skip-cli' not in sys.argv:
         run(app,'export',mode='print')

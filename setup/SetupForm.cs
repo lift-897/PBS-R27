@@ -32,7 +32,7 @@ namespace PbsSetup {
    using(var s=Assembly.GetExecutingAssembly().GetManifestResourceStream("badge"))using(var img=Image.FromStream(s))
     Controls.Add(new PictureBox{Image=new Bitmap(img),SizeMode=PictureBoxSizeMode.Zoom,Bounds=new Rectangle(29,19,47,47)});
    AddText("PBS  R27",86,19,182,47,22,accent,FontStyle.Bold);
-   var right=AddText("首次配置    /    0.5.0",339,17,236,50,14,muted);right.TextAlign=ContentAlignment.MiddleRight;
+   var right=AddText("首次配置    /    0.6.0",339,17,236,50,14,muted);right.TextAlign=ContentAlignment.MiddleRight;
    headline=AddText("正在检查这台电脑",30,77,548,46,25,ink,FontStyle.Bold);
    detail=AddText("自测使用临时目录，不会修改现有任务。",31,121,544,60,14,muted);
    string[] steps={"Windows 与程序文件",".NET Framework、VC++ x64、WebView2","示例分析、自动排盘、3MF 校验","加载工作台首页","桌面快捷方式与程序启动"};

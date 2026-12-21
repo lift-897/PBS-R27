@@ -16,11 +16,11 @@ using Microsoft.Win32;
 
 [assembly: AssemblyTitle("PBS R27 首次配置")]
 [assembly: AssemblyProduct("PBS R27")]
-[assembly: AssemblyFileVersion("0.5.0.1")]
-[assembly: AssemblyVersion("0.5.0.1")]
+[assembly: AssemblyFileVersion("0.6.0.1")]
+[assembly: AssemblyVersion("0.6.0.1")]
 namespace PbsSetup {
  internal sealed class Status {
-  public string version="0.5.0", started=DateTime.UtcNow.ToString("o"), finished="", mode="", stage="start", message="", shortcut="untouched", launch="untouched";
+  public string version="0.6.0", started=DateTime.UtcNow.ToString("o"), finished="", mode="", stage="start", message="", shortcut="untouched", launch="untouched";
   public bool ok=false, files=false, net=false, vc=false, web=false, desktop=false, swRegistered=false, bambuFound=false;
   public int code=-1;
   public string[] missing=new string[0];
@@ -202,7 +202,7 @@ namespace PbsSetup {
   }
   [STAThread] static int Main(string[] args){
    if(args.Length>1||args.Length==1&&args[0]!="--check"&&args[0]!="--setup")return 64;
-   using(var one=new Mutex(false,@"Local\PBS.R27.Setup.050")){
+   using(var one=new Mutex(false,@"Local\PBS.R27.Setup.060")){
     bool acquired;
     try{acquired=one.WaitOne(0);}catch(AbandonedMutexException){acquired=true;}
     if(!acquired)return 41;

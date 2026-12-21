@@ -1,10 +1,10 @@
 <!doctype html>
-<html lang="zh-CN"><head><meta charset="utf-8"><meta name="color-scheme" content="dark"><meta name="viewport" content="width=device-width, initial-scale=1"><title>{{PRODUCT}} · 内测版 0.5.0</title><link rel="icon" type="image/png" href="brand.png"><link rel="stylesheet" href="style.css"><link rel="stylesheet" href="studio.css"></head>
+<html lang="zh-CN"><head><meta charset="utf-8"><meta name="color-scheme" content="dark"><meta name="viewport" content="width=device-width, initial-scale=1"><title>{{PRODUCT}} · 内测版 0.6.0</title><link rel="icon" type="image/png" href="brand.png"><link rel="stylesheet" href="style.css"><link rel="stylesheet" href="studio.css"><link rel="stylesheet" href="riskmap.css"><link rel="stylesheet" href="safety.css"></head>
 <body>
 <header>
 <button class="brand" id="brand" title="返回首页" aria-label="{{PRODUCT}} · 返回首页">
  <img class="brand-mark" src="brand.png" alt="" width="44" height="44" draggable="false">
- <span class="brand-name">{{PRODUCT}}</span><small>BETA 0.5.0</small>
+ <span class="brand-name">{{PRODUCT}}</span><small>BETA 0.6.0</small>
 </button>
 <div id="project"></div>
 <div class="right">
@@ -39,9 +39,9 @@
   <div id="faceStrip" hidden></div>
   <div id="viewport"><div id="scene"></div><div id="sceneLabel"></div><div id="sceneEmpty" hidden></div><div id="sceneHelp"></div></div>
  </section>
- <aside class="inspector"><nav id="reviewTabs" aria-label="零件检查"><button id="holesTab" aria-pressed="true">孔洞检查</button><button id="riskTab" aria-pressed="false">防炒面<span id="riskDot"></span></button></nav>
+ <aside class="inspector"><nav id="reviewTabs" aria-label="零件检查"><button id="holesTab" aria-pressed="true">孔洞检查</button><button id="riskTab" aria-pressed="false">防炒面<span id="riskDot"></span></button><button id="safetyTab" aria-pressed="false">打印安全</button></nav>
  <div id="exceptionTools" hidden></div><div id="cutInfo" hidden></div>
- <div id="riskPanel" class="scroll" hidden></div><div id="heading"></div><div id="holeActions"></div><div class="scroll" id="details"></div><div id="holeFoot"></div></aside>
+ <div id="safetyPanel" class="scroll" hidden></div><div id="riskPanel" class="scroll" hidden></div><div id="heading"></div><div id="holeActions"></div><div class="scroll" id="details"></div><div id="holeFoot"></div></aside>
 </main>
 <footer><div id="summary"></div><span class="spacer"></span><button class="flat" id="result" hidden>查看导出记录</button><button class="flat" id="notices">核对提示</button></footer>
 </div>
@@ -49,5 +49,5 @@
 <dialog id="dialog"><div id="modal"></div></dialog>
 <div id="working" hidden><div><div class="spin"></div><b id="busyTitle"></b><p id="busyMsg"></p><span id="busyElapsed"></span><small>文件在本机处理，原始工程保持不变</small></div></div>
 <input hidden type="file" id="filepick">
-<script src="three.min.js"></script><script src="orbit.js"></script><script src="viewer.js"></script><script src="main.js"></script><script src="faceEditor.js"></script><script src="studio.js"></script><script src="weigh.js"></script><script src="actions.js"></script>
+<script src="three.min.js"></script><script src="orbit.js"></script><script src="viewer.js"></script><script src="main.js"></script><script src="faceEditor.js"></script><script src="studio.js"></script><script src="riskmap.js"></script><script src="safety.js"></script><script src="weigh.js"></script><script src="actions.js"></script>
 </body></html>

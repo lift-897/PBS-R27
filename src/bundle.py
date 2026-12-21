@@ -24,7 +24,7 @@ def runtime():
 def branded(src):
  return (root/src).read_text(encoding='utf-8').replace('{{PRODUCT}}',DISPLAY_NAME).encode('utf-8')
 def application():
- for n in ['ui','templates','sample.zip','server.py','geo.py','perforation.py','faceplan.py','meshcut.py','cutdesign.py','recovery.py','spaghetti.py','filaments.py','weight.py','weighing.py','nesting.py','importer.py','swpreview.py','slicer.py','layout.py','engine.py','branding.py','brand.ico']:
+ for n in ['ui','templates','sample.zip','server.py','geo.py','perforation.py','faceplan.py','meshcut.py','cutdesign.py','recovery.py','spaghetti.py','safety.py','trustcheck.py','pathcheck.py','filaments.py','weight.py','weighing.py','nesting.py','importer.py','swpreview.py','slicer.py','layout.py','engine.py','branding.py','brand.ico']:
   cpy(root/n,app/n)
  for n in ['Microsoft.Web.WebView2.Core.dll','Microsoft.Web.WebView2.WinForms.dll']:
   cpy(built/'wv/lib/net462'/n,dest/n)
@@ -52,7 +52,7 @@ def archive():
  assert (folder/'app/desktop.cs').read_bytes()==branded('desktop.cs')
  assert (folder/'app/desktop.manifest').read_bytes()==branded('SWPrintStudio.exe.manifest')
  assert (folder/'使用说明.txt').read_bytes()==branded('guide.txt')
- required=['importer.py','engine.py','server.py','swpreview.py','geo.py','perforation.py','faceplan.py','meshcut.py','cutdesign.py','recovery.py','spaghetti.py','filaments.py','weight.py','weighing.py','nesting.py','slicer.py','layout.py','ui/main.js','ui/viewer.js','ui/index.html','ui/actions.js','ui/studio.js','ui/faceEditor.js','ui/studio.css','ui/weigh.js','ui/style.css','branding.py','brand.ico','ui/brand.png']
+ required=['importer.py','engine.py','server.py','swpreview.py','geo.py','perforation.py','faceplan.py','meshcut.py','cutdesign.py','recovery.py','spaghetti.py','safety.py','trustcheck.py','pathcheck.py','filaments.py','weight.py','weighing.py','nesting.py','slicer.py','layout.py','ui/main.js','ui/viewer.js','ui/index.html','ui/actions.js','ui/studio.js','ui/faceEditor.js','ui/riskmap.js','ui/riskmap.css','ui/safety.js','ui/safety.css','ui/studio.css','ui/weigh.js','ui/style.css','branding.py','brand.ico','ui/brand.png']
  for name in required:
   assert (folder/'app'/name).read_bytes()==(root/name).read_bytes(),name
  with zipfile.ZipFile(tmp,'w',compression=zipfile.ZIP_DEFLATED,compresslevel=3) as z:

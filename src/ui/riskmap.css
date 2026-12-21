@@ -1,0 +1,32 @@
+/* A shared legend for the 3D heat map and its selectable area groups. */
+#reviewTabs:has(#safetyTab) button{font-size:13px;line-height:1.5;white-space:normal}
+#reviewTabs:has(#safetyTab) #riskDot:not(:empty){margin-left:4px;font-size:11px}
+#safetyPanel{padding:12px;color:var(--secondary);font-size:13px;overflow-wrap:anywhere}
+#safetyPanel .mapTitle,#safetyPanel .mapLegend,#safetyPanel .mapLegend span,#safetyPanel .mapZones button{display:flex;align-items:center;gap:7px}
+#safetyPanel .mapTitle b{font-size:14px;flex:1;color:var(--ink)}
+#safetyPanel .mapNotice{color:var(--warn);margin:4px 0 10px}
+#safetyPanel .mapStats,#safetyPanel .mapTools{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px}
+#safetyPanel .mapStats span{background:var(--input);color:var(--faint);font-size:12px;padding:8px 10px;border-radius:8px}
+#safetyPanel .mapStats b{display:block;color:var(--ink);font-size:15px;line-height:1.6;font-variant-numeric:tabular-nums}
+#safetyPanel .mapLegend{justify-content:space-between;font-size:12px;margin:12px 0;gap:4px;flex-wrap:wrap}
+#safetyPanel i{display:inline-block;flex:none;width:9px;height:9px;background:var(--zone);border-radius:3px}
+#mapDetail{border-left:3px solid var(--zone);background:var(--subbar);padding:8px 11px;border-radius:0 6px 6px 0;line-height:1.65}
+#mapDetail strong{display:block;color:var(--zone);margin-bottom:2px}
+#safetyPanel .mapTools{margin:8px 0 12px}
+#safetyPanel .mapTools button{padding:5px;font-size:12px}
+#safetyPanel .mapZones{display:grid;gap:5px}
+#safetyPanel .mapZones button{width:100%;text-align:left;padding:7px 9px;background:var(--subbar);border-color:var(--line)}
+#safetyPanel .mapZones button:hover{background:var(--hover)}
+#safetyPanel .mapZones button[aria-pressed=true]{border-color:var(--zone);background:var(--raised)}
+#safetyPanel .mapTools button[aria-pressed=true]{border-color:var(--primary);background:var(--tint);color:var(--accent)}
+#safetyPanel .mapZones small{margin-left:auto;font-variant-numeric:tabular-nums}
+#safetyPanel .mapNote,#safetyPanel .mapWarn{display:block;margin-top:10px;line-height:1.6}
+#safetyPanel .mapWarn{color:var(--warn)}
+#safetyPanel>button{margin-top:12px;width:100%}
+@media(max-height:740px){
+ #safetyPanel{padding:9px 10px}
+ #safetyPanel .mapStats span{padding:5px 8px}
+ #safetyPanel .mapLegend{margin:7px 0}
+ #safetyPanel .mapZones button{padding:5px 8px}
+ #safetyPanel .mapNote,#safetyPanel .mapWarn{margin-top:7px}
+}

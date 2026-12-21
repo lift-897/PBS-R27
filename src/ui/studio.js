@@ -37,7 +37,10 @@ function showHandoff(res){
 }
 function showReview(mode){
  if(locked)return;
+ const update=reviewMode==='safety'||mode==='safety';
+ if(mode==='safety'){page='part';pickingFace=photoMode=false;holeId=''}
  reviewMode=mode;refreshReviews();
+ if(update){drawList();renderScene()}
  if(mode==='risk'&&!state.plates&&part?.geo&&!part.error)preflight()
 }
 function refreshReviews(){
@@ -54,15 +57,19 @@ function refreshReviews(){
  banner.classList.toggle('invalid',!!p?.cut&&!active);
  bind('undoCut',()=>run('cutClear',{id:p.id}));
  const r=state.plates?.risks?.[p?.id],risk=reviewMode==='risk';
- $('holesTab').setAttribute('aria-pressed',String(!risk));
+ $('holesTab').setAttribute('aria-pressed',String(reviewMode==='holes'));
  $('riskTab').setAttribute('aria-pressed',String(risk));
- $('riskDot').textContent=r?(r.enabled?'✓':riskLabels[r.level]||''):'';
- $('riskDot').className=r?.enabled?'ok':r?.level||'';
- document.querySelector('.inspector').classList.toggle('riskMode',risk);
+ const safety=reviewMode==='safety';
+ $('riskDot').textContent=r&&r.level!=='low'?'●':'';
+ $('riskDot').title=(r?riskLabels[r.level]:'')+(r?.enabled?' · 已调参数，仍需复核':'');
+ $('riskDot').className=r?.level||'';
+ $('safetyTab').setAttribute('aria-pressed',String(safety));$('safetyPanel').hidden=!safety;
+ document.querySelector('.inspector').classList.toggle('riskMode',risk||safety);
+ if(safety)refreshSafetyPanel();
  $('riskPanel').hidden=!risk;
  if(risk)drawRisk(p,r)
 }
-bind('holesTab',()=>showReview('holes'));bind('riskTab',()=>showReview('risk'));
+bind('safetyTab',()=>showReview('safety'));bind('holesTab',()=>showReview('holes'));bind('riskTab',()=>showReview('risk'));
 function riskInfo(r){
  const opt=job.settings,pr=state.profiles[opt.machine];
  const machine=opt.machine+(opt.machine==='H2S'?' · 单喷嘴':opt.nozzle===1?' · 左喷嘴':' · 右喷嘴');
@@ -85,13 +92,10 @@ function drawRisk(p,r){
   panel.innerHTML+=note('先按当前朝向初评。自动排盘后会按实际贴床面和同款各副本重新核对。',false)+btn('assessNow','评估当前零件','soft');
   bind('assessNow',preflight);return
  }
- panel.innerHTML+=riskInfo(r)+(placed?(r.changes.length?btn('guardOne',r.enabled?'撤销本款调整':'仅对本款采用建议',r.enabled?'soft':'primary'):'')+
+ panel.innerHTML+=riskInfo(r)+(placed?(r.changes.length?btn('guardOne',r.enabled?'复核本款已选参数':'选择本款调整项',r.enabled?'soft':'primary'):'')+
   '<small>按本盘方案中的同款 '+p.qty+' 件应用。重排或旋转后重新核对。</small>'+btn('reviewAll','查看全部已排零件','flat'):
   note('初评仅供参考。排盘后才会询问是否修改参数。',false))+riskTips(r);
- bind('guardOne',()=>{
-  const ids=enabledGuards().filter(id=>id!==p.id);if(!r.enabled)ids.push(p.id);
-  run('guard',{guardIds:ids})
- });
+ bind('guardOne',()=>guardDialog(false,p.id));
  bind('reviewAll',()=>guardDialog(false))
 }
 async function preflight(){
@@ -127,26 +131,3 @@ const glyphs={
  hexagon:'<path d="M11 4H25L32 16L25 28H11L4 16Z"/>',
  triangle:'<path d="M18 3 33 28H3Z"/>'
 };
-function guardDialog(first){
- const risks=state.plates?.risks;if(!risks)return;
- const rank={high:0,medium:1,low:2};
- const pp=job.parts.filter(p=>risks[p.id]).sort((a,b)=>rank[risks[a.id].level]-rank[risks[b.id].level]);
- const actionable=pp.filter(p=>risks[p.id].changes.length);
- const rows=pp.map(p=>{
-  const r=risks[p.id],possible=r.changes.length>0;
-  return '<li><label><input type="checkbox" data-guard="'+esc(p.id)+'" '+(possible?'':'disabled ')+(r.enabled||first&&possible?'checked':'')+'><b>'+esc(p.name)+' × '+p.qty+'</b><span class="level '+esc(r.level)+'">'+esc(riskLabels[r.level])+'</span></label>'+
-    '<small>'+esc(r.reasons.join(' · ')||'未发现明显几何风险')+'</small>'+
-    (possible?'<div class="alter">'+esc(r.changes.join(' · '))+'</div>':'')+
-    (r.tips?.length?'<details><summary>人工复核</summary>'+esc(r.tips.join(' '))+'</details>':'')+'</li>'
- }).join('');
- const count=state.plates.orientationWarnings?.length,critical=pp.filter(p=>risks[p.id].level!=='low').length;
- const title=job.settings.machine+(job.settings.machine==='H2D'?(job.settings.nozzle===1?' 左喷嘴':' 右喷嘴'):' 单喷嘴');
- const advice=actionable.length?'是否仅调整勾选款的打印参数？':critical?'请复核提示，当前没有可自动调整的项目。':'未发现明显风险，建议保留当前打印参数。';
- modal('防炒面检查 · '+title,
-   '<p>已排 '+state.plates.trays.length+' 盘，共 '+pp.length+' 款。'+(state.plates.nested?'已将 '+state.plates.nested+' 件放入大件空位，请复核支撑和 Brim。':'')+advice+'</p>'+
-   (count?note('有 '+count+' 条朝向提醒，请查看「核对提示」。'):'')+
-   '<ul class="guardList">'+rows+'</ul>'+note(actionable.length?'按当前摆放估算，不改变全局工艺和擦料塔。重新排盘或旋转会重置本次调整。':'几何检查无法判断实际粘附力。打印前请核对打印板、调平和耗材状态。',false),
-   actionable.length?'应用勾选项':'沿用原参数，继续',()=>{if(actionable.length)run('guard',{guardIds:[...document.querySelectorAll('#modal [data-guard]:checked:not(:disabled)')].map(e=>e.dataset.guard)})});
- $('cancel').textContent=first?'不更改，继续':'保持现状';
- if(!actionable.length)$('cancel').hidden=true
-}

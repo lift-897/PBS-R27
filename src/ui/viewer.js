@@ -183,7 +183,7 @@ window.ModelView=class ModelView {
       if(this.faceMode&&this.mode==='part'){
         const key=this.pickFace(...local(e));
         this.hoverFace(key);this.overlay.style.cursor=key?'pointer':'grab';
-      }else if(this.onSurface)this.overlay.style.cursor='crosshair';
+      }else if(this.onSurface||this.riskMap)this.overlay.style.cursor='crosshair';
       else this.overlay.style.cursor=this.mode==='bed'||this.pick(...local(e))?'pointer':'grab';
     });
     this.overlay.addEventListener('pointerup',e=>{
@@ -192,6 +192,9 @@ window.ModelView=class ModelView {
         if(this.mode==='bed'){
           const id=this.pickItem(x,y);
           if(id)this.selectItem(id);
+        }else if(this.riskMap){
+          const hit=this.surfaceHit(x,y);
+          if(hit)this.riskMap.pick(hit.triangle,hit.world);
         }else if(this.onSurface){
           const hit=this.surfaceHit(x,y);
           if(hit)this.onSurface(hit);
@@ -254,11 +257,67 @@ window.ModelView=class ModelView {
     ray.setFromCamera(new T.Vector2(x*2/this.W-1,1-y*2/this.H),this.camera);
     const hit=ray.intersectObject(obj,false)[0];
     // The triangle normal is in the original, unrotated mesh coordinates.
-    return hit?.face?{point:obj.worldToLocal(hit.point.clone()).toArray(),normal:hit.face.normal.toArray()}:null;
+    return hit?.face?{point:obj.worldToLocal(hit.point.clone()).toArray(),normal:hit.face.normal.toArray(),
+      triangle:Math.floor(hit.face.a/3),world:hit.point}:null;
   }
   pickFace(x,y){
     const hit=this.surfaceHit(x,y);
     return hit?normalKey(new V(...hit.normal)):null;
+  }
+  // Temporary display buffers only. Keep the STL, hole data and bed view untouched.
+  setRiskMap(data,pick){
+    const old=this.riskMap;
+    if(old){
+      old.obj.geometry.dispose();old.obj.material.dispose();
+      old.obj.geometry=old.g;old.obj.material=old.original;
+      this.riskMap=null;this.queue();
+    }
+    if(!data||this.mode!=='part'||!this.items.length)return;
+    const {g,obj}=this.items[0],count=g.attributes.position.count;
+    const display=new T.BufferGeometry();
+    // Share coordinates, not the GPU handle disposed with the overlay.
+    display.setAttribute('position',new T.BufferAttribute(g.attributes.position.array,3));
+    display.setAttribute('color',new T.BufferAttribute(new Float32Array(count*3),3));
+    display.setIndex(new T.BufferAttribute(new Uint32Array(count),1));
+    this.riskMap={g,obj,original:obj.material,pick,...data};
+    obj.geometry=display;
+    obj.material=new T.MeshBasicMaterial({vertexColors:true,polygonOffset:true,polygonOffsetFactor:1,polygonOffsetUnits:1});
+    this.focusRisk();
+  }
+  focusRisk(zone=null,solo=false,triangle=null,align=false,world=null){
+    const risk=this.riskMap;
+    if(!risk)return;
+    const {g,obj,zones,palette}=risk,display=obj.geometry;
+    const colors=display.attributes.color,idx=display.index;
+    const normal=g.attributes.normal.array,v=new V();
+    const rgb=palette.map(color=>new T.Color(color));
+    let n=0;
+    risk.focus=zone;risk.solo=solo&&zone!==null;
+    for(let i=0;i<zones.length;i++){
+      const key=zones[i],on=key===zone;
+      if(risk.solo&&!on)continue;
+      v.fromArray(normal,i*9).applyMatrix3(this.orientation);
+      const shade=(.81+.13*v.z+.07*v.x-.06*v.y)*(zone===null||on?1:.32),color=rgb[key];
+      for(let j=i*3;j<i*3+3;j++){
+        idx.array[n++]=j;
+        colors.setXYZ(j,color.r*shade,color.g*shade,color.b*shade);
+      }
+    }
+    display.setDrawRange(0,n);idx.needsUpdate=colors.needsUpdate=true;
+    obj.material.side=risk.solo?T.DoubleSide:T.FrontSide;
+    risk.mark=null;
+    if(triangle!=null){
+      const p=g.attributes.position.array,j=triangle*9;
+      risk.mark=world||new V().fromArray(p,j).add(v.fromArray(p,j+3)).add(v.fromArray(p,j+6)).multiplyScalar(1/3).applyMatrix3(this.orientation);
+      if(align){
+        const dir=v.fromArray(normal,j).applyMatrix3(this.orientation).normalize();
+        if(Math.abs(dir.z)>.999999){dir.y=-.00001;dir.normalize()}
+        this.viewDir=dir;this.camera.zoom=1;this.fit();this.camera.updateProjectionMatrix();
+        this.controls.target.set(0,0,0);this.camera.position.copy(dir).multiplyScalar(4*Math.max(1,this.size.length()));this.controls.update();
+      }
+      risk.markFrom=this.camera.position.clone().sub(this.controls.target).normalize();
+    }
+    this.queue();
   }
   setDown(key){
     if(!validFace(key))key='-Z';
@@ -300,6 +359,7 @@ window.ModelView=class ModelView {
     this.queue();
   }
   clear(){
+    this.setRiskMap(null);
     this.epoch++;this.abort?.abort();this.abort=new AbortController();
     for(const o of this.group.children){o.geometry.dispose();o.material.dispose()}
     this.group.clear();this.items=[];this.rings=[];this.hits=[];this.active=null;this.key='';
@@ -446,20 +506,23 @@ window.ModelView=class ModelView {
     for(let x=0;x<w/2;x+=step){line(x,-h/2,x,h/2);line(-x,-h/2,-x,h/2)}
     for(let y=0;y<h/2;y+=step){line(-w/2,y,w/2,y);line(-w/2,-y,w/2,-y)}
     ctx.stroke();
-    const faces=[];
+    const faces=[],risk=this.riskMap;
     for(const {g,offset,id} of this.items){
       const p=g.attributes.position.array,n=g.attributes.normal.array;
       for(let i=0;i<p.length;i+=9){
+        const zone=risk?.zones[i/9];
+        if(risk?.solo&&zone!==risk.focus)continue;
         const a=this.project(new V().fromArray(p,i).applyMatrix3(this.orientation).add(offset)),b=this.project(new V().fromArray(p,i+3).applyMatrix3(this.orientation).add(offset)),c=this.project(new V().fromArray(p,i+6).applyMatrix3(this.orientation).add(offset));
-        if((b[0]-a[0])*(c[1]-a[1])-(b[1]-a[1])*(c[0]-a[0])>=0)continue;
+        if(!risk?.solo&&(b[0]-a[0])*(c[1]-a[1])-(b[1]-a[1])*(c[0]-a[0])>=0)continue;
         const normal=new V().fromArray(n,i).applyMatrix3(this.orientation);
         const brightness=Math.round(117+77*(.92*normal.z+.16*normal.y-.28*normal.x));
-        faces.push([a[2]+b[2]+c[2],a,b,c,brightness,id&&id===this.chosen]);
+        faces.push([a[2]+b[2]+c[2],a,b,c,brightness,id&&id===this.chosen,zone]);
       }
     }
     ctx.lineWidth=.65;
-    for(const [,a,b,c,t,on] of faces.sort((a,b)=>b[0]-a[0])){
-      ctx.fillStyle=ctx.strokeStyle=on?'rgb('+(t-51)+','+(t+65)+','+(t+31)+')':'rgb('+(t+19)+','+(t+22)+','+(t+26)+')';
+    for(const [,a,b,c,t,on,zone] of faces.sort((a,b)=>b[0]-a[0])){
+      ctx.fillStyle=ctx.strokeStyle=risk?(risk.focus===null||zone===risk.focus?risk.palette[zone]:'#39524f'):
+        on?'rgb('+(t-51)+','+(t+65)+','+(t+31)+')':'rgb('+(t+19)+','+(t+22)+','+(t+26)+')';
       ctx.beginPath();ctx.moveTo(a[0],a[1]);ctx.lineTo(b[0],b[1]);ctx.lineTo(c[0],c[1]);ctx.closePath();ctx.fill();ctx.stroke();
     }
   }
@@ -508,6 +571,16 @@ window.ModelView=class ModelView {
     if(this.renderer)this.renderer.render(this.scene,this.camera);else this.paint(c);
     this.hits=[];
     const dir=this.camera.position.clone().sub(this.controls.target).normalize();
+    if(this.riskMap){
+      const mark=this.riskMap.mark;
+      if(mark&&dir.dot(this.riskMap.markFrom)>.999){
+        const [x,y]=this.project(mark);
+        c.save();c.beginPath();c.arc(x,y,8,0,Math.PI*2);
+        c.lineWidth=4;c.strokeStyle=bg;c.stroke();c.lineWidth=2;c.strokeStyle='white';c.stroke();
+        c.fillStyle='white';c.beginPath();c.arc(x,y,2,0,Math.PI*2);c.fill();c.restore();
+      }
+      return;
+    }
     if(this.faceMode&&this.mode==='part'&&this.items.length){
       const k=this.hovered||this.faceSelected;
       if(k)this.drawContact(c,k,dir);

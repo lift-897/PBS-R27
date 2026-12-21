@@ -234,8 +234,59 @@ def assess(plates, template, machine, nozzle):
             groups[pid].append((item.get('copy',1), f))
             margins[pid] = min(margins.get(pid,8), _room(item, tray, limits, cfg))
             supports[pid] = item.get('support','inherit')
-    return {pid:_review(group, cfg, machine, nozzle, supports[pid], margins[pid])
-            for pid, group in groups.items()}
+    risks={pid:_review(group, cfg, machine, nozzle, supports[pid], margins[pid])
+           for pid, group in groups.items()}
+    for r in risks.values():
+        r['proposals']=proposals(r['options'], cfg, nozzle)
+        r['selected']=[]
+    return risks
+
+
+def proposals(opts, cfg, nozzle):
+    """Keep Brim type and width together, but never bundle unrelated changes."""
+    out=[]
+    def add(key,title,old,new,why):
+        out.append(dict(key=key,title=title,before=str(old),after=str(new),reason=why,source='建议'))
+    if 'brim_width' in opts:
+        add('brim','外侧 Brim',str(cfg.get('brim_type'))+' / '+str(cfg.get('brim_width'))+' mm',
+            '仅外侧 '+opts['brim_width']+' mm','拓竹排障指南建议 5–8 mm，具体宽度由 PBS 按几何与间距估算。')
+    for k,(label,limit) in _SPEEDS.items():
+        if k in opts:
+            old=sorted({float(v) for v,n in zip(cfg[k],cfg['print_extruder_id'])
+                        if int(n)==nozzle and float(v)>limit})
+            add(k,'非首层'+label,' / '.join(f'{v:g}' for v in old)+' mm/s',f'上限 {limit} mm/s',
+                'PBS 经验限速，只下调所选喷嘴超限档位。未经机料组合实测。')
+    if 'enable_support' in opts:
+        add('enable_support','支撑','关闭','开启','检测到悬垂候选面。请核对桥接、支撑落点与可拆除性。')
+    if 'support_type' in opts:
+        add('support_type','支撑类型',cfg.get('support_type'),'普通自动','较大悬垂的几何建议。必要时另行绘制支撑。')
+    return out
+
+
+def apply_fields(plates, selections):
+    risks=plates['risks']
+    if not isinstance(selections,dict) or not selections.keys() <= risks.keys():
+        raise ValueError('调整对象失效，请重新检查。')
+    decisions={}
+    for pid,r in risks.items():
+        chosen=selections.get(pid,[])
+        available={f['key'] for f in r['proposals']}
+        if not isinstance(chosen,list) or not all(isinstance(k,str) and k in available for k in chosen):
+            raise ValueError('调整选项失效，请重新检查。')
+        keys=set(chosen)
+        if 'support_type' in keys and 'enable_support' in available and 'enable_support' not in keys:
+            raise ValueError('请先启用支撑再更改支撑类型。')
+        if 'brim' in keys:keys.update(('brim_type','brim_width'))
+        decisions[pid]={k:v for k,v in r['options'].items() if k in keys}
+    for tray in plates['trays']:
+        for it in tray:
+            opts=decisions[it['part']]
+            if opts:it['guard']=opts.copy()
+            else:it.pop('guard',None)
+    for pid,r in risks.items():
+        r['selected']=list(dict.fromkeys(selections.get(pid,[])))
+        r['enabled']=bool(decisions[pid])
+        r['applied']=[p['title']+' → '+p['after'] for p in r['proposals'] if p['key'] in r['selected']]
 
 
 def apply(plates, guard_ids):

@@ -1,4 +1,4 @@
-# 在 Windows x64 上从源码构建 PBS R27 0.5.0 beta.1
+# 在 Windows x64 上从源码构建 PBS R27 0.6.0 beta.1
 
 在源代码根目录打开 PowerShell 5.1 或 7。三个模式互相独立，选择符合目的的一项即可。脚本只把依赖安装到仓库内的虚拟环境，不修改系统 Python。
 
@@ -18,9 +18,24 @@
 
 点击「试用示例」，确认显示 2 款、3 件，点击「自动排盘」应得到 1 盘。浏览器模式可测试几何分析和可编辑工程，原生窗口和文件选择行为请用完整桌面版复核。普通 STEP / STL 与示例无需安装 SOLIDWORKS。读取原生装配需本机授权版 SOLIDWORKS，导出切片文件需另装 Bambu Studio。
 
+## 验证打印安全流程
+
+Dev 环境就绪后，在仓库根目录运行下面的测试。默认使用合成数据，依赖本机 Bambu Studio 的用例会跳过或只验证离线部分。要复核本机预设并执行临时切片，请先从[拓竹官网](https://bambulab.cn/zh-cn/download/studio)获取可信程序，核实安装位置后在当前 PowerShell 会话设置 `$env:PBS_TEST_STUDIO` 为 `bambu-studio.exe` 的完整路径，再执行相同命令。测试不向打印机发送任务。
+
+```powershell
+.\build\dev-env\Scripts\python.exe -E -s -B -X utf8 -m unittest discover -s src -p test_trustcheck.py -v
+.\build\dev-env\Scripts\python.exe -E -s -B -X utf8 -m unittest discover -s src -p test_safety.py -v
+.\build\dev-env\Scripts\python.exe -E -s -B -X utf8 -m unittest discover -s src -p test_spaghetti.py -v
+.\build\dev-env\Scripts\python.exe -E -s -B -X utf8 -m unittest discover -s src -p test_pathcheck.py -v
+```
+
+- [trustcheck.py](src/trustcheck.py) 核对内置基准、导入模板、机型和耗材。已核对的系统预设来自 Bambu Studio 02.09.01.70。切片程序本身须由使用者核实来源。升级后如内容不同，请逐项检查继承关系、机控指令、温度、流量、回抽和两款机型的喷嘴配置，复跑测试。请勿仅替换摘要值以消除拦截。
+- [spaghetti.py](src/spaghetti.py) 给出逐项建议，[safety.py](src/safety.py) 核对输出范围和实机确认，[pathcheck.py](src/pathcheck.py) 检查首层接触、路径边界、套排净距与不同件同层挤出干涉。首层小于 5 mm 的提醒来自项目经验。通过软件测试不能推断实际粘附、热变形或完整喷头运动安全。
+- 用[打印安全试件](https://github.com/lift-897/PBS-R27/releases/download/v0.6.0-beta.1/PBS_R27_safety_demo.zip)检查封闭内腔、细高柱和大悬垂。确认「交互 3D」可定位风险，防炒面建议和腔顶支撑屏蔽默认关闭。可信模板缺少可验证的本机配置时应保留可编辑工程。受保护的机控项不符时应拒绝含机器设置的导出，已有排盘可另存纯 STL。不要为测试代勾实机确认项。
+
 ## 验证圆角孔与选面镂空
 
-0.5 版增加两个直接依赖。`shapely==2.1.2` 处理选面投影、间距和截面抽样，`manifold3d==4.0.0` 负责三角网格的布尔运算。两者已列入 [requirements.txt](requirements.txt)。旧开发环境可再次运行 Dev 模式安装依赖。普通便携版用户无需手动安装。
+`shapely==2.1.2` 处理选面投影、挤出路径间距和截面抽样，`manifold3d==4.0.0` 负责三角网格的布尔运算。两者已列入 [requirements.txt](requirements.txt)。旧开发环境可再次运行 Dev 模式安装依赖。普通便携版用户无需手动安装。
 
 创建开发环境后，在仓库根目录执行以下命令。测试使用生成的几何样件，无需原生装配或切片软件。
 
@@ -30,7 +45,7 @@
 .\build\dev-env\Scripts\python.exe -E -s -B -X utf8 -m unittest discover -s src -p test_meshcut.py -v
 ```
 
-界面复核可用 [选面与圆角孔试件](https://github.com/lift-897/PBS-R27/releases/download/v0.5.0-beta.1/PBS_R27_face_demo.zip)。在侧板上分别试保留和去除圆角，在支架上拖动开孔并测试越界回退，在圆管上复核局部投影与对侧管壁。选面与改孔分开验证，STL 没有可供改孔的 STEP 参数曲面。
+界面复核可用 [选面与圆角孔试件](https://github.com/lift-897/PBS-R27/releases/download/v0.6.0-beta.1/PBS_R27_face_demo.zip)。在侧板上分别试保留和去除圆角，在支架上拖动开孔并测试越界回退，在圆管上复核局部投影与对侧管壁。选面与改孔分开验证，STL 没有可供改孔的 STEP 参数曲面。
 
 ## 只编译桌面程序
 
@@ -46,7 +61,7 @@
 .\build-windows.ps1 -Mode Portable
 ```
 
-脚本依次构建主程序，在本次构建目录新建独立打包环境，生成 `runtime`，调用 `setup\Build.ps1 -AppDir` 编译配置助手，再以随包 Python 运行 `probe.py`。自测在临时目录检查样例分析、自动选面镂空、防炒面风险记录、排盘及可编辑 3MF，不连接打印机。通过后才生成并校验 ZIP。独立试件 ZIP、发布页的安装单 PDF 和校验清单需单独准备。
+脚本依次构建主程序，在本次构建目录新建独立打包环境，生成 `runtime`，调用 `setup\Build.ps1 -AppDir` 编译配置助手，再以随包 Python 运行 `probe.py`。自测在临时目录检查样例分析、自动选面镂空、防炒面风险记录、排盘及可编辑 3MF，不连接打印机。通过后才生成并校验 ZIP。发布页还需单独准备 `README.pdf`、`PBS_R27_AI_Setup.pdf` 以及 `PBS_R27_tools_demo.zip`、`PBS_R27_nesting_demo.zip`、`PBS_R27_face_demo.zip`、`PBS_R27_safety_demo.zip`。对最终便携包、两份 PDF 和四份试件包生成 `SHA256SUMS.txt`，共八个附件。请逐一核对文件名、文档内版本及校验值。
 
 - 解压目录位于 `build\Portable-<标识>\PBS R27\`。可运行其中的 `PBS-Setup.exe`，也可在环境就绪后启动 `PBS R27.exe`。
 - 压缩包为 `outputs\PBS_R27_Beta_x64.zip`。成功构建会更新同名文件，需保留旧包时请先另存。

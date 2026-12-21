@@ -52,7 +52,7 @@ class Http(http.server.BaseHTTPRequestHandler):
        size-=len(buf);sink.write(buf)
      uploads[temp.name]=path;return self.reply({'key':temp.name})
     require(route in ('import','sample','open','native','analyze','prepare3d','save','plan','rotate','export','home','template','restore','out','studio',
-                      'recover','handoff','cutPreview','cutApply','cutClear','guard','risk','weigh','stock') and size<12*1024*1024 and self.headers.get_content_type()=='application/json','无效任务')
+                      'recover','handoff','cutPreview','cutApply','cutClear','guard','risk','weigh','stock','safety','releasePrint','cancelPrint') and size<12*1024*1024 and self.headers.get_content_type()=='application/json','无效任务')
     d=json.loads(self.rfile.read(size))
     if d.get('uploaded'):
      require(route in ('template','import'),'无效上传')

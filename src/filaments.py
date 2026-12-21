@@ -97,26 +97,28 @@ def _read(path, mtime, size):
     return doc
 
 
-def _load(folder, name, trail=()):
+def _load(folder, name, trail=(), *, fresh=False):
     _require(len(trail) < 12 and isinstance(name, str) and name not in trail
              and re.fullmatch(r'[\w @+.()-]{1,110}', name))
     file = (folder / (name + '.json')).resolve()
     _require(file.parent == folder)
     stat = file.stat()
     _require(stat.st_size <= 512*1024)
-    doc = _read(file, stat.st_mtime_ns, stat.st_size)
+    # The picker may cache UI previews. Export checks must read the files again.
+    read = _read.__wrapped__ if fresh else _read
+    doc = read(file, stat.st_mtime_ns, stat.st_size)
     refs = doc.get('include', [])
     _require(isinstance(refs, list) and len(refs) <= 4)
     out = {}
     if doc.get('inherits'):
-        out.update(_load(folder, doc['inherits'], trail+(name,)))
+        out.update(_load(folder, doc['inherits'], trail+(name,), fresh=fresh))
     for ref in refs:
-        out.update(_load(folder, ref, trail+(name,)))
+        out.update(_load(folder, ref, trail+(name,), fresh=fresh))
     out.update(doc)
     return out
 
 
-def _local(studio, machine, name):
+def _local(studio, machine, name, *, filled=None, fresh=False):
     exe = Path(studio or '')
     _require(exe.is_absolute() and exe.name.lower() == 'bambu-studio.exe' and exe.is_file())
     folder = (exe.resolve().parent/'resources/profiles/BBL/filament').resolve()
@@ -124,18 +126,25 @@ def _local(studio, machine, name):
         leaf = name + ' @BBL ' + machine + suffix
         if not (folder/(leaf+'.json')).is_file():
             continue
-        cfg = _load(folder, leaf)
+        cfg = _load(folder, leaf, fresh=fresh)
         if ('Bambu Lab '+machine+' 0.4 nozzle') not in cfg['compatible_printers']:
             continue
         _require(cfg['instantiation'] == 'true' and cfg['name'] == leaf)
         cfg['filament_settings_id'] = [leaf]
         cfg['filament_ids'] = [cfg['filament_id']]
-        # Studio's optional fan defaults to the auxiliary fan on these presets.
-        cfg.setdefault('optional_cooling_fan_speed', cfg['additional_cooling_fan_speed'])
-        cfg.setdefault('pre_start_fan_time', ['0'])
-        cfg.setdefault('first_x_layer_fan_speed', ['0'])
-        cfg.setdefault('filament_retract_length_toolchange', ['nil'])
-        cfg.setdefault('filament_retract_restart_extra_toolchange', ['nil'])
+        # Project-format compatibility values are PBS fallbacks, not fields
+        # declared by the material preset. Expose their provenance in the audit.
+        defaults = {
+            'optional_cooling_fan_speed': cfg['additional_cooling_fan_speed'],
+            'pre_start_fan_time': ['0'],
+            'first_x_layer_fan_speed': ['0'],
+            'filament_retract_length_toolchange': ['nil'],
+            'filament_retract_restart_extra_toolchange': ['nil'],
+        }
+        if filled is not None:
+            filled.update(defaults.keys() - cfg.keys())
+        for key, value in defaults.items():
+            cfg.setdefault(key, value)
         return cfg
     raise ValueError('本机未安装该机型的耗材预设。')
 

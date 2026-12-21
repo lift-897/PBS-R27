@@ -102,7 +102,7 @@ def read_template(template):
 
 
 def _configure(template,machine,nozzle):
-    base = read_template(template)
+    base = template if isinstance(template,dict) else read_template(template)
     _check(machine in PROFILES and base['printer_model']=='Bambu Lab '+machine,'机型和打印模板不匹配')
     _check(nozzle in ((1,2) if machine=='H2D' else (1,)),'所选喷嘴不适用于这台打印机')
     cfg = copy.deepcopy(base)
@@ -144,14 +144,13 @@ def _overrides(item, pattern):
     return options
 
 
-def _cavity_faces(mesh):
-    """Detect independent, inward-oriented closed shells. Mask only their downward surfaces."""
+def cavity_zones(mesh):
+    """Find closed internal shells. Detection alone never paints a support blocker."""
     import numpy as np
     import trimesh
     if mesh.body_count<2:
-        return set(), []
-    blocks=set()
-    widths=[]
+        return []
+    zones=[]
     for idx in trimesh.graph.connected_components(mesh.face_adjacency,
                 nodes=np.arange(len(mesh.faces)), engine='scipy'):
         if len(idx)<4:
@@ -160,9 +159,10 @@ def _cavity_faces(mesh):
         shell=mesh.submesh([idx],append=True,repair=False)
         if shell.is_watertight and shell.is_winding_consistent and shell.volume < -1e-6:
             ids=idx[mesh.face_normals[idx,2]<-.1]
-            blocks.update(ids.tolist())
-            widths.append(float(min(shell.extents[:2])))
-    return blocks,widths
+            # Use stable triangle order, even if the graph backend changes.
+            if len(ids):
+                zones.append((sorted(ids.tolist()),shell))
+    return sorted(zones,key=lambda z:z[0][0])
 
 
 def _name(value):
@@ -230,9 +230,15 @@ def _model_files(job,cfg,machine,nozzle,items,pattern,stem,warnings):
             height=heights[nozzle-1] if len(heights)>=nozzle else cfg['printable_height']
             _check(x-w/2>=x0-.001 and x+w/2<=x1+.001 and y-h/2>=-.001 and y+h/2<=320.001 and 0<d<=float(height)+.001,
                    f'{label} 超出 {machine} 当前喷嘴可打印范围')
-            blocks,widths=_cavity_faces(mesh)
-            if widths:
-                warnings.append(f'{label} 发现 {len(widths)} 个封闭内腔，已在腔顶屏蔽支撑。请复核桥接跨度和朝向。')
+            blocks=set()
+            zones=cavity_zones(mesh)
+            selected=item.get('maskZones',[])
+            _check(isinstance(selected,list) and all(type(k) is int and 0<=k<len(zones) for k in selected),
+                   '内腔编号已变化，请重新核对。')
+            for k in selected:
+                blocks.update(zones[k][0])
+            if zones:
+                warnings.append(f'{label} 封闭内腔 {len(zones)} 个，依确认屏蔽 {len(selected)} 个腔顶。复核桥接及支撑可取出性。')
             oid,pid=str(i*2),str(i*2-1)
             loc=f'3D/Objects/object_{i}.model'
             tr=f'{I3} {x:.10g} {y:.10g} {d*.5:.10g}'
@@ -488,10 +494,11 @@ def _validate_slice(z,cfg,records,machine,nozzle,info):
     t=plate.find("metadata[@key='first_layer_time']")
     if t is not None and not 0<=float(t.get('value'))<=secs:
         t.set('value','0.000000')
-    gap=_clearance(box['bbox_objects'])
+    import pathcheck
+    paths=pathcheck.inspect(g,records,machine,nozzle,cfg)
     return sl,dict(seconds=secs,grams=float(props['weight']),layers=layers,
-                   first_layer_gap_mm=round(gap[0],2) if gap else None,
-                   closest_parts=list(gap[1:]) if gap else [])
+                   first_layer_gap_mm=paths.get('first_layer_gap_mm'),
+                   closest_parts=paths.get('closest_parts',[]),paths=paths)
 
 
 def _editable(raw,target,cfg,records,images):
@@ -545,7 +552,11 @@ def export(template:Path, machine:str, nozzle:int, items:list, settings:dict, ou
     out=Path(out)
     out.mkdir(parents=True,exist_ok=True)
     nozzle=int(nozzle)
-    cfg=_configure(template,machine,nozzle)
+    # Pin the exact reviewed configuration through model generation and slicing.
+    base=read_template(template)
+    if settings.get('_approved') is not None:
+        _check(settings['_approved']==base,'模板或耗材设置已变化，请重新核对。')
+    cfg=_configure(base,machine,nozzle)
     stem=_name(settings.get('prefix') or f'Plate_{machine}_N{nozzle}')
     base=stem
     counter=1
@@ -575,9 +586,7 @@ def export(template:Path, machine:str, nozzle:int, items:list, settings:dict, ou
                     _print_file(z,printing,cfg,sl,stats)
                     images={'Metadata/'+n:z.read('Metadata/'+n) for n in IMAGES}
                 result.update(stats,sliced=True)
-                if stats['first_layer_gap_mm'] is not None and stats['first_layer_gap_mm']<5.0:
-                    warnings.append('首层包围框较近，含支撑。请在预览中复核 '+
-                                    ' 和 '.join(stats['closest_parts'])+' 的间距。')
+                warnings.extend(stats['paths']['warnings'])
             except Exception as exc:
                 result['slice_error']=str(exc) or type(exc).__name__
                 warnings.append(('未输出本盘上机文件。' if mode=='print' else '本盘仅导出可编辑工程。')+result['slice_error'])

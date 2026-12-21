@@ -5,7 +5,7 @@ from tempfile import TemporaryDirectory
 from unittest.mock import patch
 import os
 
-from test_engine2 import checksum, snapshot, validate_export
+from test_engine2 import checksum, snapshot, validate_export, reviewed_export
 
 
 def check(root):
@@ -64,7 +64,7 @@ def check(root):
     validate_export(app, 'project')
     if os.environ.get('PBS_TEST_STUDIO'):
         app.pref['studio'] = os.environ['PBS_TEST_STUDIO']
-        app.action('export', dict(data, mode='print'))
+        reviewed_export(app, dict(data, mode='print'))
         validate_export(app, 'print')
     data['updates'][pid]['keepFillet'][hid] = True
     app.action('plan', data)

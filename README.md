@@ -1,16 +1,41 @@
 # PBS R27 · SOLIDWORKS 装配体批量导出 3MF 与拓竹自动排盘
 
-**从 SOLIDWORKS Pack and Go 到 Bambu Studio，一次整理整套装配体的 3D 打印件。** PBS R27 目前主要适配战队的机械研发流程，0.5.0 beta.1 仍在测试和完善。
+**从 SOLIDWORKS Pack and Go 到 Bambu Studio，一次整理整套装配体的 3D 打印件。** PBS R27 目前主要适配战队的机械研发流程，0.6.0 beta.1 仍在测试和完善。
 
-**Print Bridge for SOLIDWORKS** is a Windows app for batch 3D print preparation. Import a Pack and Go ZIP, STEP or STL files, check quantities, resize filleted STEP holes, add perforations to a selected face, nest parts on build plates and export editable 3MF projects. Pre-sliced output currently supports Bambu Lab H2D and H2S only.
+**Print Bridge for SOLIDWORKS** is a Windows app for batch 3D print preparation. Import a Pack and Go ZIP, STEP or STL files, check quantities, resize filleted STEP holes, add perforations to a selected face, nest parts on build plates and export editable 3MF projects. Pre-sliced output is limited to Bambu Lab H2D and H2S with verified presets. Review the actual extrusion paths before saving the sliced files. PBS never starts a print.
 
 机械同学画完装配体后，往往还要逐个打开零件、找出哪些需要打印、统计重复件，再一个个导进切片软件。PBS R27 可以直接读 SOLIDWORKS Pack and Go 压缩包，把这些工作集中到一张可核对的清单里。确认零件、孔径和朝向后，就能按盘导出。
 
-[下载 Windows x64 便携包](https://github.com/lift-897/PBS-R27/releases/download/v0.5.0-beta.1/PBS_R27_Beta_x64.zip) · [给本机 AI 的安装单](https://github.com/lift-897/PBS-R27/releases/download/v0.5.0-beta.1/PBS_R27_AI_Setup.pdf) · [图文手册](docs/README.md) · [版本与校验值](https://github.com/lift-897/PBS-R27/releases/tag/v0.5.0-beta.1)
+[下载 Windows x64 便携包](https://github.com/lift-897/PBS-R27/releases/download/v0.6.0-beta.1/PBS_R27_Beta_x64.zip) · [给本机 AI 的安装单](https://github.com/lift-897/PBS-R27/releases/download/v0.6.0-beta.1/PBS_R27_AI_Setup.pdf) · [图文手册](docs/README.md) · [版本与校验值](https://github.com/lift-897/PBS-R27/releases/tag/v0.6.0-beta.1)
 
-## 0.5 新功能 · 改圆角孔，选面镂空
+## 0.6 新功能 · 先核对参数，再看实际切片路径
 
-[下载选面和圆角孔试件](https://github.com/lift-897/PBS-R27/releases/download/v0.5.0-beta.1/PBS_R27_face_demo.zip)。将 ZIP 拖入窗口，勾选要试的零件并点「一键分析」。三款试件都可以在没有 SOLIDWORKS 的电脑上使用。
+[下载打印安全试件](https://github.com/lift-897/PBS-R27/releases/download/v0.6.0-beta.1/PBS_R27_safety_demo.zip)。将 ZIP 拖入窗口，选中封闭内腔、细高柱和大悬垂试件，点「一键分析」。查看模型和排盘无需连接打印机。
+
+1. **找出风险位置。** 切到「交互 3D」，打开右侧「打印安全」。点彩色面或列表定位风险，用「仅看此类」单独查看。红色表示需要重点检查，橙色提示稳定性问题，黄色提醒留意，绿色表示几何风险较低。排盘后可点「整盘安全检查」，按实际摆放方向逐件复核。
+2. **决定改哪些参数。** 自动排盘后的「防炒面检查」逐项列出原值、新值和原因。**新建议默认全部关闭**。可点「不更改，继续」，也可只勾所需的外侧 Brim、支撑或非首层降速建议，点「应用勾选项」。同款副本一起调整，重排或旋转后重新核对。防炒面建议保留全局工艺和擦料塔设置。
+
+   ![交互三维视图中定位需要复核的面](docs/images/06-map.png)
+
+3. **核对参数从哪里来。** 点「导出上机文件」，展开「模板差异」「机型、耗材与受保护参数」和「逐件参数」。界面区分官方、模板、用户、建议和未知来源。「建议」也可能是耗材预设缺项时的兼容补值，需单独核对。遇到封闭内腔，查看 XZ 剖面。默认沿用支撑，支撑可能取不出。勾选「仅屏蔽此腔顶支撑」后，腔顶有塌陷风险。水平短边只代表包围尺寸，实际桥接要看切片。
+4. **在打印机旁逐项确认。** 核对实机、喷嘴、料位、耗材及干燥状态，检查打印板型号、正反面清洁和调平，准备观察首层。再复核数量、孔径、朝向、套排、悬垂和支撑。确认后点「临时切片并检查路径」。
+5. **看完实际路径再保存。** 「实际路径复核」逐盘显示层数、用料、首层最近两件和挤出路径净距，计算包含模型、支撑和 Brim。首层净距小于 5 mm 会提醒，这是 PBS 的经验提示值。检测到不同件同层明显交叠、挤出越界或无法可信核对路径时，整批上机文件暂不交付。全部通过后仍须复核提醒，点「确认导出上机文件」才会保存到本机。
+
+![导出前查阅参数来源、内腔剖面及实机核对项](docs/images/06-gate.png)
+
+**哪些情况会限制导出？**
+
+| 界面提示 | 如何处理 |
+| --- | --- |
+| 待核对实机 | 完成实机确认和临时切片，检查每盘路径后再导出 |
+| 仅限可编辑工程 | 可信模板可保留。若找不到本机预设或其内容与已核对版本不同，点「转可编辑工程」。如遇点线接触、重心不稳或较大悬垂关闭支撑，先换面或检查支撑 |
+| 仅限纯几何 | 受保护机控指令、模板或耗材未通过校验时，还原可信模板或重选耗材。已有排盘可点「仅导出 STL」，每件保留已应用的孔径和镂空，去除机器指令、工艺和盘上位置 |
+
+几何评级、降速上限和净距提醒来自 PBS 的筛查规则。请参考[拓竹炒面排查指南](https://wiki.bambulab.com/zh/filament-acc/filament/print-quality/spaghetti)复核实机。软件只能检查可解析的挤出路径，无法判断真实粘附力、热变形或全部喷头空驶碰撞。正式打印前请在 Bambu Studio 查看逐层预览，出现脱落或撞件请暂停检查。
+
+## 改圆角孔与选面镂空
+
+[下载选面和圆角孔试件](https://github.com/lift-897/PBS-R27/releases/download/v0.6.0-beta.1/PBS_R27_face_demo.zip)。将 ZIP 拖入窗口，勾选要试的零件并点「一键分析」。三款试件都可以在没有 SOLIDWORKS 的电脑上使用。
 
 1. **圆角通孔侧板 STEP**　进入「孔洞检查」，点标有「圆角」的孔段，选 +0.40 或「手动改孔径…」。输入的是最终直径。可以保留原半径或去除该孔段的圆角，排盘时再核对模型。也可识别部分带圆角的盲孔和沉孔。
 2. **阶梯支架 STEP**　点「一键镂空」查看自动方案。点「点选模型面」，拖动旋转后单击目标外表面。可修改图形、留边、间隔和切入深度。点「移动镂空」，在投影图上拖动一个开孔，按住 Shift 可整组移动。松手后重新校验，失败会退回上一次有效位置。
@@ -26,21 +51,21 @@
 
 ## 用一套试件看看能省多少空间
 
-[下载开口环套排试件](https://github.com/lift-897/PBS-R27/releases/download/v0.5.0-beta.1/PBS_R27_nesting_demo.zip)，直接将 ZIP 拖进窗口。试件为公开生成的 STEP，无需 SOLIDWORKS。
+[下载开口环套排试件](https://github.com/lift-897/PBS-R27/releases/download/v0.6.0-beta.1/PBS_R27_nesting_demo.zip)，直接将 ZIP 拖进窗口。试件为公开生成的 STEP，无需 SOLIDWORKS。
 
 1. 选择 **H2D 右喷嘴**，保留默认 20 mm 间距，点「自动排盘」。在本版测试中，两块小板放在直径 246 mm 的开口环内，长板留在外侧，四件只用一盘。在「模板与工艺」关闭套排再排一次，需要两盘。
 2. 观察喷嘴旁的耗材选择框。默认沿用当前打印模板的第一种耗材，也可选择兼容预设。切换耗材后重新排盘。当前任务所有打印盘使用同一种耗材。
-3. 点 **重量预估** 查看成品克数。排盘后点 **切片复核**，本机 Bambu Studio 会临时切片，分别估算成品净重、支撑和总耗材。实际用量随工艺和耗材变化。
+3. 点 **重量预估** 查看成品克数。排盘后点 **切片复核**，预设校验通过后，本机 Bambu Studio 会临时切片，分别估算成品净重、支撑和总耗材。实际用量随工艺和耗材变化。
 
 ![H2D 自动排盘，两个小件置入开口环，四件共用一盘](docs/images/nesting04.png)
 
 ## 零件检查与加工
 
 - **一键镂空** 可在已分析的 STEP、转换后的 SOLIDWORKS 零件和封闭 STL 上选面。可混排长槽、椭圆、圆、正六边形和三角形。留空默认尝试贯穿所选壁，也可指定较浅的切入深度保留底壁。加工结果写入打印网格，原始 CAD 保持不变。
-- **防炒面** 与孔洞检查并列，排盘后按实际朝向和喷嘴复核。可仅对勾选款应用建议，或保留原参数。几何评级属于本项目估算，可参考[拓竹的炒面排查指南](https://wiki.bambulab.com/zh/filament-acc/filament/print-quality/spaghetti)核对实机条件。
+- **防炒面** 可在右侧重新打开当前款的调整项，逐项修改或撤销。排盘前按初始朝向评估，排盘后按各副本的实际朝向复核。
 - **多实体恢复** 可合为一件或拆分继续分析。分离组合保留间距。其他失败件可在「待手动」导出 STEP / STL 副本交给 Bambu Studio。
 
-[下载镂空、多实体与细高件试件](https://github.com/lift-897/PBS-R27/releases/download/v0.5.0-beta.1/PBS_R27_tools_demo.zip) · [查看操作说明](src/guide.txt)
+[下载镂空、多实体与细高件试件](https://github.com/lift-897/PBS-R27/releases/download/v0.6.0-beta.1/PBS_R27_tools_demo.zip) · [查看操作说明](src/guide.txt)
 
 ## 哪些打印机可以直接导出
 
@@ -50,13 +75,13 @@
 | 拓竹 H2S | 选择单喷嘴，导出上机文件 | 同样复核机型、耗材和切片预览 |
 | 其他机型 | 导出可编辑工程 `.3mf` | **在 Bambu Studio 里改成实际机型、喷嘴、打印板和耗材，重新排盘、切片并检查结果** |
 
-**目前仅 H2D、H2S 支持一键导出上机文件**，需要另装 Bambu Studio。PBS R27 只生成文件，不会向打印机发送任务。请勿把这两款机器的切片文件直接用于其他设备。其他机型能否使用取决于切片软件的适配情况。
+**上机文件仅支持 H2D、H2S 的 0.4 mm 标准流量喷嘴，按层打印，单盘单料、单喷嘴。** 请从[拓竹官网](https://bambulab.cn/zh-cn/download/studio)安装可信的 Bambu Studio。当前比对基准来自 02.09.01.70，检查的是预设内容。程序无法验证切片软件本身或识别实机状态。PBS R27 只生成本地文件，不会向打印机发送任务。请勿将切片文件直接用于其他设备。
 
 ## 第一次使用
 
-1. 在 [本版发布页](https://github.com/lift-897/PBS-R27/releases/tag/v0.5.0-beta.1) 选择 `PBS_R27_Beta_x64.zip`。核对 `SHA256SUMS.txt` 后完整解压到本机可写的新文件夹。GitHub 自动生成的 Source code 压缩包只包含源码。
+1. 在 [本版发布页](https://github.com/lift-897/PBS-R27/releases/tag/v0.6.0-beta.1) 选择 `PBS_R27_Beta_x64.zip`。核对 `SHA256SUMS.txt` 后完整解压到本机可写的新文件夹。GitHub 自动生成的 Source code 压缩包只包含源码。
 2. 打开 `PBS R27` 目录，双击 **`PBS-Setup.exe`**。助手会检查运行库、试跑示例、验证桌面窗口，并在成功后打开软件。以后直接用 `PBS R27.exe`。本内测版程序未做代码签名，请仅使用可信来源的文件，遵守本机的安全策略。
-3. 在首页点「试用示例」，核对 **2 款、3 件**，点「自动排盘」应得到 **1 盘**。选择「导出可编辑工程」即可跑通基础流程，无需连接打印机。
+3. 在首页点「试用示例」，核对 **2 款、3 件**，点「自动排盘」应得到 **1 盘**。选择「导出可编辑工程」，核对数量、孔径、逐件设置及输出范围并确认，即可跑通基础流程，无需连接打印机。
 4. 换成自己的可信项目 ZIP。若包含原生装配，先点「读取总装」并选择顶层装配。检查数量、材料和待确认项，再点「一键分析」。
 
 也可以让有本机文件和程序操作权限的 AI 参照 [AI 安装说明](AI-SETUP.md) 或发布页的安装单代办。普通聊天 AI 只能提供指导。许可、系统授权和重启由电脑主人确认。
@@ -76,7 +101,7 @@
 | --- | --- |
 | 试用示例、STEP / STP / STL、可编辑工程 | Windows 10 / 11 x64，.NET Framework 4.8、WebView2 和 VC++ v14 x64。便携版带 Python 和几何库 |
 | 原生 SLDPRT 转换、SLDASM 装配实例 | 本机另装有授权且能打开对应版本图纸的 SOLIDWORKS，包内要有完整引用 |
-| 导出已切片文件 | 本机另装 Bambu Studio，在「设置」中核对程序路径及打印模板 |
+| 导出已切片文件 | 本机另装 Bambu Studio，在「设置」中核对程序路径及打印模板，机型和耗材预设须通过内容校验 |
 
 本工具按任务在本机处理文件。只打开来源可信的图纸。大装配、缺少引用、镜像、虚拟件、装配级加工或特殊孔型都可能需要人工处理。**每次打印前请复核漏件、尺寸、支撑与切片预览。**
 

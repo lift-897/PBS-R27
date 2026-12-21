@@ -101,6 +101,7 @@ class Engine:
   self.result=None;self.plates=None;self.items=None
   self.tool_result=None;self.pending_cut=None;self.mass=None
   self.cut_base={}
+  self.review=self.pending_print=None
  def progress(self,m):
   self.status['msg']=str(m)
  def base_template(self,m):
@@ -265,7 +266,7 @@ class Engine:
   if op=='guard':
    import spaghetti
    require(self.plates and self.items,'当前排盘已失效，请重新排盘')
-   spaghetti.apply(self.plates,d.get('guardIds',[]))
+   spaghetti.apply_fields(self.plates,d.get('fields',{}))
    self.result=None;self.mass=None;return
   pt=next((a for a in self.p['parts'] if a['id']==d.get('id')),None)
   require(pt,'未找到零件')
@@ -445,6 +446,8 @@ class Engine:
   self.plates['orientationWarnings']=messages
   import spaghetti
   opt=self.p['settings'];m=opt['machine']
+  import safety
+  safety.record_plan(self)
   self.plates['risks']=spaghetti.assess(self.plates,self.template(m),m,opt['nozzle'])
  def rotate(self,d):
   face=d.get('face')
@@ -461,6 +464,8 @@ class Engine:
    part.setdefault('poses',{})[str(num)]=dict(face=face,rotation=angles)
    return
   require(self.items,'请先排盘')
+  import safety
+  safety.check_plan(self)
   target=next((it for tray in self.items for it in tray if it['id']==d.get('id')),None)
   require(target,'未找到此打印件，请重新排盘')
   part=next(p for p in self.p['parts'] if p['id']==target['part'])
@@ -491,17 +496,19 @@ class Engine:
   if prev.parent==dst.parent and prev.stem.startswith(target['id']+'_edit_'):
    try:prev.unlink(missing_ok=True)
    except OSError:pass
- def export(self,mode='both'):
+ def export(self,mode='project'):
+  import safety
+  return safety.export(self,dict(mode=mode))
+ def _write(self,mode,root,approved,masks,audit_record):
   import slicer
   require(self.items,'请先排盘并核对预览')
   opt=self.p['settings'];m=opt['machine'];noz=opt['nozzle']
   require(mode in ('project','print','both'),'请选择导出格式')
   if mode=='print':require(Path(self.pref['studio']).is_file(),'请在设置中指定本机 Bambu Studio，或选择导出可编辑工程。')
-  root=Path(self.pref['out'])
   label={'project':'可编辑工程','print':'上机文件','both':'工程和上机文件'}[mode]
   folder=root/(result_name(self.p['name'])+'_'+m+'_'+label+'_'+newname())
   folder.mkdir(parents=True,exist_ok=False)
-  stats=[];settings=dict(opt,studio=self.pref['studio'],slice=mode!='project',mode=mode)
+  stats=[];settings=dict(opt,studio=self.pref['studio'],slice=mode!='project',mode=mode,_approved=approved)
   self.result=dict(path=str(folder),stats=stats,mode=mode)
   lines=[f"{DISPLAY_NAME}    {self.p['name']}  |  {m}  |  喷嘴 {noz}",label+'　'+('请在 Bambu Studio 中检查并切片。' if mode=='project' else '仅 .gcode.3mf 已切片。请确认每盘只打印一次。'),'模板：'+self.profile(m)['name']+'　耗材：'+self.profile(m)['material'],'机型、喷嘴、耗材和支撑要与实机匹配。时间和耗材用量为切片估计。','']
   pending=[dict(name=p['name'],qty=p['qty'],reason=p.get('error') or p.get('plan_error'))
@@ -513,7 +520,8 @@ class Engine:
   for i,items in enumerate(self.items,1):
    def notice(s):self.progress(f'第 {i} / {len(self.items)} 盘 · '+s)
    settings['prefix']=f'{m}_N{noz}_Plate_{i:02d}'
-   stat=slicer.export(self.template(m),m,noz,items,settings,folder,notice)
+   output_items=[dict(it,maskZones=masks.get(it['id'],[])) for it in items]
+   stat=slicer.export(self.template(m),m,noz,output_items,settings,folder,notice)
    if stat.get('sliced'):
     import weighing
     output=next(f for f in stat['files'] if f.endswith('.gcode.3mf'))
@@ -531,13 +539,15 @@ class Engine:
      rep=p['cut']['report']
      lines.append(f"    镂空 {rep['count']} 孔，去除体积约 {rep['removedPct']:.1f}%，留边 {rep['margin']} mm，间隔 {rep['gap']} mm")
     risk=self.plates.get('risks',{}).get(it['part'],{})
-    if risk.get('enabled'):lines.append('    已采用防炒面建议：'+'，'.join(risk['changes']))
+    if risk.get('enabled'):lines.append('    已采用防炒面建议：'+'，'.join(risk['applied']))
    lines.extend(stat['warnings']);lines.append('')
    (folder/'打印任务.txt').write_text('\n'.join(lines+self.plates['warnings']),'utf-8-sig')
-  save(folder/'核对记录.json',dict(mode=mode,settings=opt,profile=self.profile(m),stats=stats,manual=pending,trays=[[{k:v for k,v in it.items() if k!='path'} for it in tray] for tray in self.items],parts=[{k:v for k,v in p.items() if k not in ('path','signature')} for p in self.p['parts'] if p.get('selected')]))
+  save(folder/'核对记录.json',dict(mode=mode,settings=opt,profile=self.profile(m),safety=audit_record,stats=stats,manual=pending,trays=[[{k:v for k,v in it.items() if k!='path'} for it in tray] for tray in self.items],parts=[{k:v for k,v in p.items() if k not in ('path','signature')} for p in self.p['parts'] if p.get('selected')]))
   if stats and all(s.get('mass') for s in stats):self.mass=weighing.combine(self,[s['mass'] for s in stats])
-  self.p['lastOutput']=str(folder)
+  if mode=='project':self.p['lastOutput']=str(folder)
  def action(self,op,d):
+  import safety
+  if op not in ('export','releasePrint'):safety.clear(self)
   self.tool_result=None
   if op not in ('cutPreview','cutApply','risk','save'):self.cut_base.clear()
   self.sync(d)
@@ -546,6 +556,7 @@ class Engine:
    if op=='stock':self.choose_stock(d.get('materialId'))
    else:
     import weighing
+    if self.items:safety.check_plan(self)
     self.mass=weighing.slice_report(self) if d.get('slice') else weighing.estimate(self)
   elif op in ('cutPreview','cutApply','cutClear','recover','handoff','guard','risk'):self.tools(op,d)
   elif op=='sample':self.load(ROOT/'sample.zip','示例 · 电子板安装组件')
@@ -605,7 +616,10 @@ class Engine:
     parts[0]['selected']=True
   elif op=='plan':self.plan()
   elif op=='rotate':self.rotate(d)
-  elif op=='export':self.export(d.get('mode','both'))
+  elif op=='safety':self.tool_result=safety.review(self)
+  elif op=='export':safety.export(self,d)
+  elif op=='releasePrint':safety.release(self,d)
+  elif op=='cancelPrint':pass
   elif op=='save':pass
   elif op in ('template','restore'):
    import slicer
@@ -619,6 +633,9 @@ class Engine:
     require(cfg['printable_area']==reference['printable_area'] and not cfg.get('bed_exclude_area'),'打印区域有特殊限制，请用标准打印板模板')
     require(all(k in cfg for k in ['curr_bed_type','layer_height','sparse_infill_density','sparse_infill_pattern']),'模板参数不完整')
     float(str(cfg['sparse_infill_density']).strip('%'));float(cfg.get('xy_hole_compensation',0))
+    import trustcheck
+    report=trustcheck.audit(cfg,m,1,self.pref.get('studio'))
+    require(report['project'],safety.restriction(report))
     save(DATA/(m+'.json'),cfg);self.pref['custom'][m]=f.name
    if self.p and self.p['settings']['machine']==m:self.p.pop('stock',None)
    self.reset_layout();save(self.db,self.pref)
@@ -634,7 +651,7 @@ class Engine:
   def run():
    try:
     self.action(op,d)
-    if op not in ('risk','cutPreview') and not (op=='open' and d.get('startup')):self.persist()
+    if op not in ('risk','cutPreview','safety','cancelPrint') and not (op=='open' and d.get('startup')):self.persist()
    except Exception as e:
     self.status['error']=str(e)[:450] or '处理失败，请查看日志'
     with (DATA/'studio.log').open('a',encoding='utf8') as log:traceback.print_exc(file=log)

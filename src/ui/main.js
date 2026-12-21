@@ -32,9 +32,9 @@ function snapshot(){
 const pause=ms=>new Promise(r=>setTimeout(r,ms));
 function busy(t){$('working').hidden=false;$('busyTitle').textContent=t;$('busyMsg').textContent='请稍候…';$('busyElapsed').textContent=''}
 async function run(op,more={},planAfter=false){
- const wasGuarded=op==='rotate'&&enabledGuards().length>0;
+
  if(locked)return;locked=true;$('dialog').close();clearTimeout(timer);$('toast').hidden=true;
- busy(({stock:'正在载入耗材预设',weigh:more.slice?'切片复核用料':'估算成品重量',recover:'重新处理多实体',guard:'核对逐件防炒面设置',handoff:'准备 Bambu Studio 副本',cutApply:'应用镂空',cutClear:'恢复原始板件',sample:'载入示例',import:'读取项目',native:'读取 SOLIDWORKS 装配',plan:'排盘与几何校验',rotate:'更新朝向并检查整盘',export:more.mode==='print'?'生成上机文件':'导出可编辑工程',analyze:'检查零件',prepare3d:'准备交互 3D',save:'保存任务'})[op]||'更新工作区');
+ busy(({safety:'正在核对模板与实际排盘',releasePrint:'核对文件并交付整批切片',stock:'正在载入耗材预设',weigh:more.slice?'切片复核用料':'估算成品重量',recover:'重新处理多实体',guard:'核对逐件防炒面设置',handoff:'准备 Bambu Studio 副本',cutApply:'应用镂空',cutClear:'恢复原始板件',sample:'载入示例',import:'读取项目',native:'读取 SOLIDWORKS 装配',plan:'排盘与几何校验',rotate:'更新朝向并检查整盘',export:more.mode==='print'?'临时切片并检查实际路径':more.mode==='geometry'?'导出纯几何':'导出可编辑工程',analyze:'检查零件',prepare3d:'准备交互 3D',save:'保存任务'})[op]||'更新工作区');
  try{
   if(job&&dirty&&['import','sample','open'].includes(op)){await req('save',snapshot());await waitDone()}
   await req(op,{...snapshot(),...more});await waitDone();
@@ -50,8 +50,8 @@ async function run(op,more={},planAfter=false){
   if(op==='plan')planFeedback();
   if(op==='weigh')showMass();
   if(op==='stock')msg('已使用 '+state.profiles[job.settings.machine].material+' · 仅对当前任务生效。请重新排盘。');
-  if(op==='save'&&more.device)msg('已切换至相应喷嘴的模板默认耗材。');
-  if(op==='guard')msg(more.guardIds.length?'防炒面设置已应用到 '+more.guardIds.length+' 款，仅对当前排盘有效。':'按原参数继续。');
+  if(op==='save'&&more.device)msg('已切换为模板耗材 '+state.profiles[job.settings.machine].material+'，上机前请重新核对实物。');
+  if(op==='guard')msg(enabledGuards().length?'防炒面设置已应用到 '+enabledGuards().length+' 款，仅对当前排盘有效。':'按原参数继续。');
   if(op==='handoff'){showHandoff(state.toolResult);return}
   if(op==='cutApply'||op==='cutClear')msg((op==='cutApply'?'已应用到同款所有副本。':'已恢复原始板件。')+'请重新排盘。');
   if(op==='recover'){
@@ -76,7 +76,7 @@ async function run(op,more={},planAfter=false){
   if(op==='home'&&more.clearWorkspace)msg('工作区已清空，刚才的任务已保存在「最近任务」');
   if(op==='rotate'){
    msg(checkFace(downKey())||(state.plates?.moved?'已贴床，并调整了 '+state.plates.moved+' 件的位置。请复核整盘。':downKey()?faceText(downKey())+' 已朝下 · 仅修改当前件':'已更新这一件的朝向'));
-   if(wasGuarded&&state.plates)guardDialog(true)
+   if(state.plates&&Object.values(state.plates.risks||{}).some(r=>r.level!=='low'))guardDialog(true)
   }
   if(op==='analyze'&&more.force&&!part?.error)msg(more.reselect&&part.selected?'已通过分析，已重新加入「已选」。':'已重新检查，匹配的孔位保留原有补偿');
   if(op==='prepare3d'){
@@ -84,7 +84,9 @@ async function run(op,more={},planAfter=false){
    else if(more.selected&&picked().some(p=>!p.path&&p.error))msg('部分零件转换失败，请在左侧查看异常项。');
    else msg('STEP 已保存。可拖动查看，检查孔位时会复用这个文件。')
   }
-  if(op=='export')results();
+  if(op==='safety')safetyDialog(state.toolResult,more.mode);
+  if(op==='export'&&more.mode==='print')pathDialog(state.toolResult);
+  else if(op==='export'||op==='releasePrint')results();
   if(op=='save'&&!more.device)msg('任务已保存在本机');
   if(op=='template'||op=='restore')msg('模板已切换，已设置的逐件填充率保留。');
   if(['open','sample','import','native'].includes(op)&&job){
@@ -314,6 +316,7 @@ function renderScene(){
  $('sceneHelp').textContent=pickingFace?'点击模型外侧面贴床　·　拖动查看背面　·　Esc 退出':bed?'点击模型选中单件　·　拖动旋转视角　·　滚轮缩放':'点击孔口定位　·　拖动旋转　·　滚轮缩放';
  $('sceneLabel').textContent='';
  view?.setFaceMode(false,null,null);
+ if(renderSafetyMap())return;
  if(bed){
   const pp=state.plates,items=pp.trays[plate];
   $('sceneLabel').textContent=job.settings.machine+'　·　最小间距 '+job.settings.gap+' mm　·　'+(pp.nested?'套排 '+pp.nested+' 件':'补偿后预览');
