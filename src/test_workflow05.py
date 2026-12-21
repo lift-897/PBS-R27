@@ -5,7 +5,7 @@ from tempfile import TemporaryDirectory
 from unittest.mock import patch
 import os
 
-from test_engine2 import checksum, snapshot, validate_export, reviewed_export
+from test_engine2 import checksum, snapshot, validate_export, reviewed_preview
 
 
 def check(root):
@@ -64,8 +64,8 @@ def check(root):
     validate_export(app, 'project')
     if os.environ.get('PBS_TEST_STUDIO'):
         app.pref['studio'] = os.environ['PBS_TEST_STUDIO']
-        reviewed_export(app, dict(data, mode='print'))
-        validate_export(app, 'print')
+        reviewed_preview(app, dict(data, mode='preview'))
+        validate_export(app, 'preview')
     data['updates'][pid]['keepFillet'][hid] = True
     app.action('plan', data)
     assert not app.plates and '镂空' in pt['plan_error']

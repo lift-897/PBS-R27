@@ -52,6 +52,43 @@ class Paths(unittest.TestCase):
         self.assertFalse(data['warnings'])
         self.assertEqual(data['first_layer_segments'], {'model':8})
 
+    def test_temporal_travel_screen_and_raised_crossing(self):
+        bead = trace(101, [(90,60),(90,100)])
+        crossing = 'G1 X70 Y75\nG1 X110 Y75\n'
+        # All moves before extrusion cannot hit a future wall.
+        before = check(layer(crossing+bead),1)['travel']
+        self.assertEqual(before['candidates'],0)
+        raised = check(layer(bead+'G1 Z.6\n'+crossing+'G1 Z.2\n'),1)['travel']
+        self.assertEqual(raised['candidates'],0)
+        crossing = check(layer(bead+crossing),1)['travel']
+        self.assertEqual(crossing['candidates'],1)
+        self.assertFalse(crossing['complete'])
+        self.assertEqual(crossing['examples'][0]['from'],[70,75,.2])
+        self.assertEqual(crossing['examples'][0]['role'],'模型')
+
+    def test_travel_descent_previous_layer_and_incomplete_paths(self):
+        bead = trace(101, [(90,60),(90,100)])
+        descend = 'G1 X90.2 Y75\nG1 Z.2\nG1 Z.4\nG3 Z.6 I1 J0 P1\nG1 Z.4\n'
+        report = check(layer(bead)+layer(descend+bead,.4),1)['travel']
+        self.assertEqual(report['candidates'],1)
+        self.assertEqual(report['examples'][0]['depositedLayer'],1)
+        self.assertEqual(report['examples'][0]['layer'],2)
+        self.assertEqual(report['descending'],1)
+        self.assertGreater(report['unassessed'],0)
+        self.assertFalse(report['complete'])
+        outside = check(layer(bead)+layer(descend.replace('X90.2','X90.3')+bead,.4),1)['travel']
+        self.assertEqual(outside['candidates'],0)
+
+    def test_travel_candidates_are_bounded_and_do_not_promise_clearance(self):
+        bead = trace(101, [(90,60),(90,100)])
+        report = check(layer(bead+'G1 X70 Y75\nG1 X110 Y75\n'*12),1)['travel']
+        self.assertGreater(report['candidates'],8)
+        self.assertEqual(len(report['examples']),8)
+        self.assertIn('不能',report['summary'])
+        retract = check(layer(bead+'G1 X70 Y75\nG1 X110 Y75 E-.01\n'),1)['travel']
+        self.assertEqual(retract['retracting'],1)
+        self.assertTrue(retract['examples'][0]['retracting'])
+
     def test_variable_width_brim_and_support(self):
         body = (self.ring + trace(101, [(68, 60), (68, 100)], 'Brim', .6) +
                 self.inner + trace(102, [(71, 63), (71, 110)], 'Support', .4))
@@ -168,12 +205,16 @@ class Paths(unittest.TestCase):
                 items.append(dict(part=name, name=name, copy=1, x=165, y=160,
                                   w=size[0], d=size[1], size=size, face='Z', path=str(path),
                                   infill=30, support='inherit'))
-            settings = dict(mode='print', studio=os.environ['PBS_TEST_STUDIO'])
+            settings = dict(mode='preview', studio=os.environ['PBS_TEST_STUDIO'])
             template = Path(__file__).parent/'templates/H2D.json'
             result = slicer.export(template, 'H2D', 2, items, settings, root,
                                    progress=lambda _: None)
             self.assertTrue(result['sliced'], result.get('slice_error'))
+            self.assertFalse(result['files'] or list(root.glob('*.3mf')))
+            self.assertTrue(result['releaseBlocked'])
             paths = result['paths']
+            self.assertFalse(paths['travel']['complete'])
+            self.assertGreater(paths['travel']['moves'], 0)
             self.assertGreater(paths['first_layer_segments']['support'], 0)
             self.assertGreater(paths['first_layer_gap_mm'], 20)
             self.assertCountEqual(paths['closest_parts'], ['ring', 'nested'])

@@ -180,7 +180,7 @@ def _extrusions(stream, labels):
 
 
 def from_slice(path, items, settings):
-    """Read a *validated* PBS .gcode.3mf. Other includes adhesion and purging.
+    """Read Studio's validated temporary slice. Other includes adhesion and purging.
 
     Labels are the 101-based IDs assigned in slicer._model_files before the
     CLI reorders the objects. Missing features degrade to the reported total

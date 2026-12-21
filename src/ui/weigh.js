@@ -35,7 +35,7 @@ function showMass(){
   '<div class="massBar">'+esc(job.settings.machine+' · '+prof.material+(current?.density?' · '+current.density+' g/cm³':'')+cost)+'</div>'+
   massCards(m)+'<div class="weightList"><table><thead><tr><th>零件</th><th>'+(sliced?'盘号':'数量')+'</th><th>单件净重</th><th>小计</th></tr></thead><tbody>'+rows+'</tbody></table></div>'+
   '<div class="massBreakdown">'+plateSummary+'</div>'+m.warnings.map(w=>note(w)).join('')+
-  note(text,false)+(!canSlice?note('此组合不提供预切片。需要含支撑重量时，请在 Bambu Studio 中切片核对。',false):sliced?'':(ready?(state.pref.studio?'<small>临时调用本机 Bambu Studio 切片。不会保存上机文件或发送打印任务。</small>':note('请先在设置中指定 Bambu Studio，才可估算含支撑的总耗材。')):'<small>请先排盘并确认防炒面参数，再点工具栏重量按钮进行切片复核。</small>')),
+  note(text,false)+(!canSlice?note('此组合不支持临时切片。需要含支撑重量时，请在 Bambu Studio 中切片核对。',false):sliced?'':(ready?(state.pref.studio?'<small>'+(strictOfficial()?'严格模式须先通过参数核验。':'')+'临时调用本机 Bambu Studio 切片。仅核对用量，不判断喷头碰撞或输出上机文件。</small>':note('请先在设置中指定 Bambu Studio，才可估算含支撑的总耗材。')):'<small>请先排盘并核对防炒面风险，再点工具栏重量按钮进行切片复核。</small>')),
   (sliced||!canSlice)?'完成':action,()=>{if(!sliced&&canSlice){if(ready)run('weigh',{slice:true});else checkSelection(true)}});
  if(sliced||!canSlice)$('cancel').hidden=true;
  else if(ready&&!state.pref.studio)$('yes').disabled=true

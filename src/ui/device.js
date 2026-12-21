@@ -1,7 +1,21 @@
 'use strict';
 // Machine metadata and export eligibility are supplied by the engine. Never infer
 // support from a printer family, its bed size, or the presence of a Studio binary.
-const outputLabels={slice:'可预切片',project:'可编辑工程',geometry:'仅几何'};
+const outputLabels={slice:'可查路径',project:'可编辑工程',geometry:'仅几何'};
+// The stored task policy is authoritative. Legacy jobs keep optional suggestions.
+const strictOfficial=()=>job?.settings.strict_official===true;
+const modeName=()=>strictOfficial()?'严格官方参数':'允许 PBS 建议';
+function policyButton(geometry){
+ const button=$('advanced'),heading=geometry?'排盘设置':'模板与工艺';
+ const strict=strictOfficial();
+ button.innerHTML='<span class="policyName">'+(geometry?'排盘':'工艺')+'</span><span class="policyFull">'+heading+'</span>'+
+   '<span class="policyFlag"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M10 2 17 4.5v5.3q0 5.1-7 8.2-7-3.1-7-8.2V4.5Z"/>'+
+   (strict?'<path d="m6.7 9.6 2.2 2.1 4.4-4.3"/>':'<path d="M7 8h6m-6 4h6"/>')+'</svg>'+(strict?'严格':'自选')+'</span>';
+ button.classList.toggle('officialOnly',strict);
+ button.title=heading+' · '+modeName()+'。点击切换当前任务的参数模式。';
+ button.setAttribute('aria-label',button.title);
+ button.setAttribute('aria-haspopup','dialog')
+}
 function onJob(){
  const o=job.settings, p=state.profiles[o.machine];
  if(p?.level==='geometry'||Number(p?.nozzles?.[o.nozzle-1])===jobDiameter())return p;
@@ -17,7 +31,7 @@ function eligibility(m,d){
  const p=active?onJob():preset||(+d===.4?state.profiles[m]:null);
  const level=Object.hasOwn(outputLabels,p?.level)?p.level:'geometry';
  const reason=p?.reason||({
-  slice:'支持临时切片。上机前须核对本机预设、设备和实际路径。',
+  slice:'支持临时切片检查路径风险，不能排除喷头碰撞。上机文件已停用。',
   project:'请在 Bambu Studio 中复核工程并切片。',
   geometry:'此组合未核实工艺配置，仅可排盘和导出 STL。'
  })[level];
@@ -48,6 +62,11 @@ function deviceControls(){
   (geometry?'':'<span class="hideNarrow">层高 '+esc(p.layer)+' mm</span><span class="towerFlag" title="跟随模板，程序不自动修改">擦料塔 '+(p.tower?'开':'关')+' · 锁定</span>');
  const apply=()=>changeDevice({machine:m,nozzle:Number($('nozzle').value),diameter:Number($('diameter').value)});
  $('nozzle').onchange=$('diameter').onchange=apply;
+ if(strictOfficial()&&!geometry){
+  const status=$('outputLevel').querySelector('.deviceStatus');
+  status.title='设备能力 · '+reason+' 严格模式下，导出前还须核验参数来源。';
+  $('outputLevel').title=status.title
+ }
  bind('outputLevel',()=>chooseDevice());
  if($('filament')){
   $('filament').onchange=e=>run('stock',{materialId:e.target.value});
@@ -55,9 +74,8 @@ function deviceControls(){
  }
  $('projectExport').textContent=geometry?'导出 STL':'导出可编辑工程';
  $('projectExport').title=geometry?'仅保留独立模型与朝向，去除打印参数':'可在 Bambu Studio 修改的 .3mf 工程';
- $('projectExport').className=level==='slice'?'soft':'primary';
- $('printExport').title=level==='slice'?'切片并核对路径':reason;
- $('advanced').textContent=geometry?'排盘设置':'模板与工艺'
+ $('pathReview').title=level==='slice'?'排盘后临时切片，仅显示风险报告，无法排除喷头碰撞。':reason;
+ policyButton(geometry)
 }
 function toolOptions(model,value){
  return options(Object.fromEntries(model.tools.map(t=>[t.nozzle,t.label])),value)
@@ -177,7 +195,7 @@ function aiHub(tab='jobs',shared){
   const recent=(ai.jobs||[]).map((j,i)=>'<div class="handoffItem"><div><b class="cut">'+esc(j.name)+'</b><small>'+esc(j.time)+'　·　'+num(j.count)+' 行　·　'+esc(j.id)+'</small></div><button data-ai-job="'+i+'">打开副本</button></div>').join('');
   panel.innerHTML=share+'<div class="row"><h3>最近 AI 任务</h3><button class="right flat" id="syncAI">刷新</button></div>'+
    (recent||'<div class="empty">暂无 AI 任务。可将当前任务交给 AI，或让 AI 运行内置示例。</div>')+
-   note('交接会新建独立副本，双方之后的修改互不覆盖。接手后请重新排盘，复核逐件防炒面建议。',false);
+   note('交接会新建独立副本，双方之后的修改互不覆盖。接手后请重新排盘、核对参数和路径。桌面端和 AI 均已停用上机文件导出。',false);
   bind('copyCode',()=>copyLocal($('copyCode'),$('shareCode')));
   bind('shareAI',()=>{
    modal('将当前任务交给本机 AI？','<p>'+esc(job.name)+'</p>'+note('将复制任务中的图纸、清单和设置。AI 可在本机处理这个副本，返回内容由所用 AI 客户端接收。请确认有权分享这些图纸。'),'创建 AI 副本',()=>run('aiShare'));
@@ -197,7 +215,7 @@ function aiHub(tab='jobs',shared){
    '<div class="row"><small id="testResult" role="status">'+esc(ai.note||'仅检查本机文件，实际连接请在客户端确认。')+'</small>'+btn('copyMCP','复制配置','right soft')+'</div>'+
    '<div class="line"></div><div class="row"><h3>Skill · 本地命令</h3>'+btn('copySkill','复制目录','right flat')+'</div>'+
    '<input id="skillPath" aria-label="本地 Skill 路径" readonly value="'+esc(ai.skill||'未发现技能目录。请检查完整软件包。')+'">'+
-   '<small>可在支持 Skill 的客户端加载该技能。仅支持聊天的客户端无法直接访问本机模型。PBS 不发送打印任务。</small>';
+   '<small>仅聊天的客户端无法直接访问本机模型。AI 只可导出可编辑 3MF 或 STL，不能交付上机文件或发送打印任务。</small>';
   $('copyMCP').disabled=!config||!ai.ready;
   bind('copyMCP',()=>copyLocal($('copyMCP'),$('mcpText')));
   $('copySkill').disabled=!ai.ready||!ai.skill;

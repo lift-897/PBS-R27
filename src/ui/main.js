@@ -34,7 +34,8 @@ function busy(t){$('working').hidden=false;$('busyTitle').textContent=t;$('busyM
 async function run(op,more={},planAfter=false){
 
  if(locked)return;locked=true;$('dialog').close();clearTimeout(timer);$('toast').hidden=true;
- busy(({storage:storageProgress[more.mode],aiShare:'创建 AI 任务副本',aiOpen:'接收 AI 任务',aiAllow:'授权模型目录',aiRemove:'撤销授权',favorite:'保存机型收藏',safety:'正在核对模板与实际排盘',releasePrint:'核对文件并交付整批切片',stock:'正在载入耗材预设',weigh:more.slice?'切片复核用料':'估算成品重量',recover:'重新处理多实体',guard:'核对逐件防炒面设置',handoff:'准备 Bambu Studio 副本',cutApply:'应用镂空',cutClear:'恢复原始板件',sample:'载入示例',import:'读取项目',native:'读取 SOLIDWORKS 装配',plan:'排盘与几何校验',rotate:'更新朝向并检查整盘',export:more.mode==='print'?'临时切片并检查实际路径':more.mode==='geometry'?'导出纯几何':'导出可编辑工程',analyze:'检查零件',prepare3d:'准备交互 3D',save:'保存任务'})[op]||'更新工作区');
+ const switching=op==='save'&&typeof more.settings?.strict_official==='boolean'&&more.settings.strict_official!==strictOfficial();
+ busy(({storage:storageProgress[more.mode],aiShare:'创建 AI 任务副本',aiOpen:'接收 AI 任务',aiAllow:'授权模型目录',aiRemove:'撤销授权',favorite:'保存机型收藏',safety:'正在核对模板与实际排盘',previewPrint:'临时切片并检查挤出与空驶路径',stock:'正在载入耗材预设',weigh:more.slice?'切片复核用料':'估算成品重量',recover:'重新处理多实体',guard:'核对逐件防炒面设置',handoff:'准备 Bambu Studio 副本',cutApply:'应用镂空',cutClear:'恢复原始板件',sample:'载入示例',import:'读取项目',native:'读取 SOLIDWORKS 装配',plan:'排盘与几何校验',rotate:'更新朝向并检查整盘',export:more.mode==='geometry'?'导出纯几何':'导出可编辑工程',analyze:'检查零件',prepare3d:'准备交互 3D',save:'保存任务'})[op]||'更新工作区');
  try{
   if(job&&dirty&&['import','sample','open','aiOpen','storage'].includes(op)){await req('save',snapshot());await waitDone()}
   await req(op,op==='storage'?more:{...snapshot(),...more});await waitDone();
@@ -92,9 +93,10 @@ async function run(op,more={},planAfter=false){
    else msg('STEP 已保存。可拖动查看，检查孔位时会复用这个文件。')
   }
   if(op==='safety')safetyDialog(state.toolResult,more.mode);
-  if(op==='export'&&more.mode==='print')pathDialog(state.toolResult);
-  else if(op==='export'||op==='releasePrint')results();
-  if(op=='save'&&!more.device)msg('任务已保存在本机');
+  if(op==='previewPrint')pathDialog(state.toolResult);
+  else if(op==='export')results();
+  if(switching)msg('已切换为「'+modeName()+'」。导出前请重新排盘并核对参数。');
+  else if(op=='save'&&!more.device)msg('任务已保存在本机');
   if(op=='template'||op=='restore')msg('模板已切换，已设置的逐件填充率保留。');
   if(['open','sample','import','native'].includes(op)&&job){
    const manual=job.parts.filter(failureOf);
@@ -102,7 +104,7 @@ async function run(op,more={},planAfter=false){
    if(manual.length)msg(manual.length+' 款需要处理，可在「待手动」查看原因。');
    else if(!picked().length){filter='all';drawList();msg('请在清单中勾选需要打印的零件。')}
   }
- }catch(e){if(op==='storage')return storageError(e);if(op==='stock'||more.device)drawTools();modal('本次操作未完成','<p>'+esc(e.message)+'</p>'+note('原始文件没有改动。请检查提示后重试。',false))}
+ }catch(e){if(op==='storage')return storageError(e);if(op==='previewPrint')return pathFailure(e.message);if(op==='stock'||more.device)drawTools();modal('本次操作未完成','<p>'+esc(e.message)+'</p>'+note('原始文件没有改动。请检查提示后重试。',false))}
  finally{locked=false;$('working').hidden=true}
 }
 function planFeedback(){
@@ -135,7 +137,7 @@ async function reload(){
   delete $('details').dataset.part;
   $('filepick').value='';$('which').hidden=$('faceStrip').hidden=$('result').hidden=true;
   $('downTool').classList.remove('selecting');$('downTool').setAttribute('aria-pressed','false');
-  $('projectExport').disabled=$('printExport').disabled=$('tray').disabled=true;
+  $('projectExport').disabled=$('pathReview').disabled=$('tray').disabled=true;
   drawHome();$('home').scrollTop=0;return
  }
  if(!state.plates)page='part';
@@ -155,7 +157,7 @@ function drawHome(){
  const rec=state.history;
  $('home').innerHTML='<div class="homewrap"><div class="hero"><div><div class="kicker" lang="en">Print Bridge for SOLIDWORKS</div><h1>从装配体到打印盘</h1><p>把 Pack and Go 压缩包拖进窗口，按装配数量核对零件、孔径和填充，选择拓竹机型和喷嘴，按可用预设排盘并导出。</p><div class="row">'+btn('bring','选择压缩包')+btn('folder','导入文件夹')+btn('sample','试用示例')+'</div><small>支持 ZIP、SLDPRT、STEP、STL　·　文件仅在本机处理</small></div>'+sketch()+'</div><div class="recent"><div class="pane"><h3 class="historyTitle">最近任务<button id="allHistory" class="flat">查看全部 →</button></h3>'+
  (rec.length?rec.slice(0,5).map(r=>'<button class="history" data-key="'+esc(r.key)+'"><span class="cut">'+esc(r.name)+'</span>'+(r.packed?'<span class="archiveBadge">已归档</span>':'')+'<small>'+r.count+' 行 · '+esc(r.time)+'</small></button>').join(''):'<div class="empty">还没有本地任务。可以先试用内置示例。</div>')+
- '</div><div class="pane"><h3>本机环境</h3>'+[['几何检查',true,'STEP / STL'],['SOLIDWORKS',state.sw,state.sw?'可调用':'未检测到'],['Bambu Studio',!!state.pref.studio,state.pref.studio?'已配置':'仅导出工程']].map(([n,b,t])=>'<div class="row"><i class="status '+(b?'':'off')+'"></i>'+n+'<small class="right">'+t+'</small></div>').join('')+note('内测版不会发送到打印机。使用原生 CAD 接口前，请确认文件来源可信。',false)+'</div></div></div>';
+ '</div><div class="pane"><h3>本机环境</h3>'+[['几何检查',true,'STEP / STL'],['SOLIDWORKS',state.sw,state.sw?'可调用':'未检测到'],['Bambu Studio',!!state.pref.studio,state.pref.studio?'已配置':'仅导出工程']].map(([n,b,t])=>'<div class="row"><i class="status '+(b?'':'off')+'"></i>'+n+'<small class="right">'+t+'</small></div>').join('')+note('本版已停用上机文件导出，不发送打印任务。仅打开可信来源的原生 CAD 图纸。',false)+'</div></div></div>';
  bind('allHistory',openStorage);bind('bring',()=>pick('import'));bind('folder',()=>pick('folder'));bind('sample',()=>run('sample'));document.querySelectorAll('.history').forEach(b=>b.onclick=()=>run('open',{which:b.dataset.key}))
 }
 function sketch(){
@@ -345,7 +347,7 @@ function summary(){
  let p=picked(),q=p.reduce((s,a)=>s+a.qty,0),n=p.reduce((s,a)=>s+a.qty*(a.geo?.holes.filter(h=>h.delta).length||0),0);
  $('summary').innerHTML='<b>'+p.length+' 款 / '+q+' 件</b><span>扩孔 '+n+' 段</span><span>'+(state.plates?state.plates.trays.length+' 盘':'待排盘')+'</span>'+(dirty?'<span>有修改</span>':'');
  $('result').hidden=!state.result;updateAnalysisButton(p);massButton(p);
- $('projectExport').disabled=!state.plates;$('printExport').disabled=!state.plates||onJob().level!=='slice';$('tray').disabled=!state.plates;$('plan').disabled=!q;$('notices').textContent='核对提示 ('+warnings().length+')'
+ $('projectExport').disabled=!state.plates;$('pathReview').disabled=!state.plates||onJob().level!=='slice';$('tray').disabled=!state.plates;$('plan').disabled=!q;$('notices').textContent='核对提示 ('+warnings().length+')'
 }
 function warnings(){
  if(!job)return [];

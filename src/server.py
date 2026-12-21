@@ -69,7 +69,7 @@ class Http(http.server.BaseHTTPRequestHandler):
       discard_upload(temp,path)
       raise
     require(route in ('storage','favorite','aiOpen','aiShare','aiAllow','aiRemove','import','sample','open','native','analyze','prepare3d','save','plan','rotate','export','home','template','restore','out','studio',
-                      'recover','handoff','cutPreview','cutApply','cutClear','guard','risk','weigh','stock','safety','releasePrint','cancelPrint') and size<12*1024*1024 and self.headers.get_content_type()=='application/json','无效任务')
+                      'statics','recover','handoff','cutPreview','cutApply','cutClear','guard','risk','weigh','stock','safety','previewPrint','releasePrint','cancelPrint') and size<12*1024*1024 and self.headers.get_content_type()=='application/json','无效任务')
     d=json.loads(self.rfile.read(size))
     if d.get('uploaded'):
      require(route in ('template','import'),'无效上传')

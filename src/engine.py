@@ -45,7 +45,7 @@ def result_name(s):
 def newname():
  return time.strftime('%Y%m%d-%H%M%S')+'-'+secrets.token_hex(3)
 def base_config():
- return dict(machine='H2D',nozzle=2,diameter=.4,pattern='inherit',gap=20,price=100,nest=True)
+ return dict(machine='H2D',nozzle=2,diameter=.4,pattern='inherit',gap=20,price=100,nest=True,strict_official=True)
 def hole_key(h):
  # Do not attach an earlier compensation to a different bore after re-indexing.
  def rounded(values):return tuple(round(float(v),4) for v in values)
@@ -136,6 +136,9 @@ class Engine:
   if ident:
    require(catalog_profiles.legacy(m,self.diameter(m)),'该组合目前仅开放已核验的默认材料。')
    base=self.base_template(m)
+   if opt.get('strict_official'):
+    import trustcheck
+    trustcheck.check_strict_stock(m,n,self.pref.get('studio'),ident)
    path=filaments.resolve(base,m,n,self.pref.get('studio'),ident,safe(self.task,self.task/('filament-'+m+'.json')))
    self.p['stock']=dict(id=ident,nozzle=n,base=file_digest(base),digest=file_digest(path))
   else:self.p.pop('stock',None)
@@ -152,11 +155,11 @@ class Engine:
               layer=cfg['layer_height'],infill=int(float(str(cfg['sparse_infill_density']).strip('%'))),pattern=cfg['sparse_infill_pattern'],
               support=cfg.get('support_type','') if cfg.get('enable_support')=='1' else '关闭',tower=cfg.get('enable_prime_tower')=='1',
               comp=float(cfg.get('xy_hole_compensation',0)),circle=cfg.get('enable_circle_compensation')=='1',
-              level='slice' if legacy else 'project',reason='上机前须核对本机预设与实机。' if legacy else catalog_profiles.project_reason(m,d))
+              level='slice' if legacy else 'project',reason='仅开放临时切片复核。喷头防碰撞无法完整核验，禁止导出上机文件。' if legacy else catalog_profiles.project_reason(m,d))
  def history(self):
   return storage.history(self)
  def state(self):
-  import ai_bridge
+  import ai_bridge,slicer
   studio=self.pref.get('studio')
   # Cache the picker only. Active jobs and every export use the checked settings.
   if self._picker is None or self._picker[0]!=studio or time.monotonic()-self._picker[1]>90:
@@ -174,15 +177,25 @@ class Engine:
     materials=self.material_catalog(m,opt['nozzle'],opt.get('diameter',.4))
    except (OSError,ValueError,TypeError,KeyError,IndexError) as exc:
     issue=str(exc)[:160]
-  return dict(storage=self.storage,job=self.p,plates=self.plates,result=self.result,toolResult=self.tool_result,history=self.history(),sw=self.sw,pref=self.pref,profiles=profiles,
+  return dict(releaseBlocked=True,releaseReason=slicer.RELEASE_BLOCK,storage=self.storage,job=self.p,plates=self.plates,result=self.result,toolResult=self.tool_result,history=self.history(),sw=self.sw,pref=self.pref,profiles=profiles,
               machines=devices,ai=ai_bridge.state(self),materials=materials,materialIssue=issue,mass=self.mass)
  def reset_layout(self):
   self.items=None;self.plates=None;self.result=None;self.originals={};self.mass=None
  def persist(self):
   if self.p:save(self.task/'job.json',self.p)
+ def default_infill(self,opt):
+  m=opt['machine'];d=opt.get('diameter',.4)
+  if opt.get('strict_official') and catalog_profiles.legacy(m,d):
+   # A custom density must not survive "restore template" as a silently
+   # inherited per-part setting. Explicit part edits remain independent.
+   import trustcheck
+   cfg=read(ROOT/'templates'/(m+'.json'))
+   require(trustcheck.digest(cfg)==trustcheck._PINS[m]['baseline'],'内置参考工程校验失败，请重新安装。')
+   return int(float(str(cfg['sparse_infill_density']).strip('%')))
+  return self.profile(m,True,diameter=d)['infill']
  def prepare(self,p,task):
   p['recommendedFaceDefault']=True
-  default_fill=self.profile(p['settings']['machine'],True,diameter=p['settings'].get('diameter',.4))['infill']
+  default_fill=self.default_infill(p['settings'])
   for pt in p['parts']:
    require(re.fullmatch('[a-zA-Z0-9_-]+',pt['id']),'零件标识无效')
    pt.update(selected=pt['state']=='print',infill=default_fill,support='inherit',orientation='auto')
@@ -298,7 +311,10 @@ class Engine:
   if op=='guard':
    import spaghetti
    require(self.plates and self.items,'当前排盘已失效，请重新排盘')
-   spaghetti.apply_fields(self.plates,d.get('fields',{}))
+   fields=d.get('fields',{})
+   if self.p['settings'].get('strict_official'):
+    require(isinstance(fields,dict) and not any(fields.values()),'严格官方参数模式下防炒面仅作提示，不允许写入经验参数。')
+   spaghetti.apply_fields(self.plates,fields)
    self.result=None;self.mass=None;return
   pt=next((a for a in self.p['parts'] if a['id']==d.get('id')),None)
   require(pt,'未找到零件')
@@ -308,7 +324,7 @@ class Engine:
    opt=self.p['settings'];m=opt['machine'];probe=pt
    if pt.get('cut'):
     self.checked_cut(pt,pt['cut']);probe=dict(pt,faces=pt['cut']['faces'])
-   self.tool_result=spaghetti.preview(probe,self.template(m),m,opt['nozzle'])
+   self.tool_result=spaghetti.preview(probe,self.template(m),m,opt['nozzle'],strict_official=opt.get('strict_official',False))
   else:self.cut_action(op,pt,d)
  def preview(self,key,ident,image):
   # Capture the task before loading the file so a late response cannot use another job.
@@ -338,7 +354,9 @@ class Engine:
   opt=d.get('settings',self.p['settings'])
   diameter=opt.get('diameter',self.p['settings'].get('diameter',.4))
   machines.validate(opt['machine'],opt['nozzle'],diameter)
-  new_settings=dict(machine=opt['machine'],nozzle=opt['nozzle'],diameter=diameter,gap=float(opt['gap']),pattern=opt['pattern'],nest=opt.get('nest',True) is not False,price=max(0,min(float(opt['price']),99999)))
+  strict=opt.get('strict_official',self.p['settings'].get('strict_official',False))
+  require(type(strict) is bool,'严格官方参数模式须为布尔值。')
+  new_settings=dict(machine=opt['machine'],nozzle=opt['nozzle'],diameter=diameter,gap=float(opt['gap']),pattern=opt['pattern'],nest=opt.get('nest',True) is not False,price=max(0,min(float(opt['price']),99999)),strict_official=strict)
   changes=d.get('updates',{})
   prev=json.dumps(self.p,sort_keys=True)
   edits=[e for a in self.p['parts'] for e in hole_edits(a,changes.get(a['id'],{}))]
@@ -355,6 +373,9 @@ class Engine:
     a['poses']={k:v for k,v in a['poses'].items() if int(k)<=q}
    a.update(selected=bool(t['selected']),qty=q,infill=f,support=t['support'],orientation=t['orientation'])
   if any(self.p['settings'].get(k,.4)!=new_settings[k] for k in ('machine','nozzle','diameter')):self.p.pop('stock',None)
+  if strict != self.p['settings'].get('strict_official',False):
+   import safety
+   safety.clear(self)
   self.p['settings']=new_settings
   for h,value,target,keep in edits:
    h['delta']=value
@@ -482,7 +503,7 @@ class Engine:
   opt=self.p['settings'];m=opt['machine']
   import safety
   safety.record_plan(self)
-  self.plates['risks']=spaghetti.assess(self.plates,self.template(m),m,opt['nozzle'])
+  self.plates['risks']=spaghetti.assess(self.plates,self.template(m),m,opt['nozzle'],strict_official=opt.get('strict_official',False))
  def rotate(self,d):
   face=d.get('face')
   require(face in ('Z','X','Y','-Z','-X','-Y','auto'),'朝向无效')
@@ -537,14 +558,13 @@ class Engine:
   import slicer
   require(self.items,'请先排盘并核对预览')
   opt=self.p['settings'];m=opt['machine'];noz=opt['nozzle']
-  require(mode in ('project','print','both'),'请选择导出格式')
-  if mode=='print':require(Path(self.pref['studio']).is_file(),'请在设置中指定本机 Bambu Studio，或选择导出可编辑工程。')
-  label={'project':'可编辑工程','print':'上机文件','both':'工程和上机文件'}[mode]
+  require(mode=='project',slicer.RELEASE_BLOCK)
+  label='可编辑工程'
   folder=root/(result_name(self.p['name'])+'_'+m+'_'+label+'_'+newname())
   folder.mkdir(parents=True,exist_ok=False)
-  stats=[];settings=dict(opt,studio=self.pref['studio'],slice=mode!='project',mode=mode,_approved=approved)
+  stats=[];settings=dict(opt,studio=self.pref['studio'],slice=False,mode=mode,_approved=approved,_stock=self.p.get('stock'))
   self.result=dict(path=str(folder),stats=stats,mode=mode)
-  lines=[f"{DISPLAY_NAME}    {self.p['name']}  |  {m}  |  喷嘴 {noz}",label+'　'+('请在 Bambu Studio 中检查并切片。' if mode=='project' else '仅 .gcode.3mf 已切片。请确认每盘只打印一次。'),'模板：'+self.profile(m)['name']+'　耗材：'+self.profile(m)['material'],'机型、喷嘴、耗材和支撑要与实机匹配。时间和耗材用量为切片估计。','']
+  lines=[f"{DISPLAY_NAME}    {self.p['name']}  |  {m}  |  喷嘴 {noz}",label+'　'+slicer.RELEASE_BLOCK,'模板：'+self.profile(m)['name']+'　耗材：'+self.profile(m)['material'],'机型、喷嘴、耗材和支撑要与实机匹配。时间和耗材用量为切片估计。','']
   pending=[dict(name=p['name'],qty=p['qty'],reason=p.get('error') or p.get('plan_error'))
            for p in self.p['parts'] if not p['selected'] and (p.get('error') or p.get('plan_error'))]
   if pending:
@@ -556,14 +576,9 @@ class Engine:
    settings['prefix']=f'{m}_N{noz}_Plate_{i:02d}'
    output_items=[dict(it,maskZones=masks.get(it['id'],[])) for it in items]
    stat=slicer.export(self.template(m),m,noz,output_items,settings,folder,notice)
-   if stat.get('sliced'):
-    import weighing
-    output=next(f for f in stat['files'] if f.endswith('.gcode.3mf'))
-    stat['mass']=weighing.from_file(folder/output,items,read(self.template(m)),stat)
-    w=stat['mass']
-    if w['net'] is not None:lines.append(f"第 {i} 盘 · 成品约 {w['net']:.2f} g，支撑 {w['support']:.2f} g，其余耗材 {w['other']:.2f} g")
+   require(not stat['sliced'],'可编辑工程不能包含切片文件。')
    stats.append(stat)
-   lines.append(f"第 {i} 盘  共 {len(items)} 件  "+(f"{stat['grams']:.2f} g   {round(stat['seconds']/60)} 分钟" if stat['sliced'] else '可编辑工程' if stat['files'] else '未通过切片校验，未输出上机文件'))
+   lines.append(f"第 {i} 盘  共 {len(items)} 件  可编辑工程")
    for it in items:
     p=next(a for a in self.p['parts'] if a['id']==it['part'])
     delta=[h for h in p['geo']['holes'] if h.get('delta') or h.get('target') is not None]
@@ -577,14 +592,21 @@ class Engine:
    lines.extend(stat['warnings']);lines.append('')
    (folder/'打印任务.txt').write_text('\n'.join(lines+self.plates['warnings']),'utf-8-sig')
   save(folder/'核对记录.json',dict(mode=mode,settings=opt,profile=self.profile(m),safety=audit_record,stats=stats,manual=pending,trays=[[{k:v for k,v in it.items() if k!='path'} for it in tray] for tray in self.items],parts=[{k:v for k,v in p.items() if k not in ('path','signature')} for p in self.p['parts'] if p.get('selected')]))
-  if stats and all(s.get('mass') for s in stats):self.mass=weighing.combine(self,[s['mass'] for s in stats])
-  if mode=='project':self.p['lastOutput']=str(folder)
+  self.p['lastOutput']=str(folder)
  def action(self,op,d):
+  if op=='statics':
+   import statics
+   self.tool_result=None
+   self.progress('按排盘后的单件几何计算静力初筛，仅供比较。')
+   self.tool_result=statics.analyze(self,d)
+   return
   self.storage=None
   if op=='storage':return storage.action(self,d)
   self._pack_plan=None
   import safety
-  if op not in ('export','releasePrint'):safety.clear(self)
+  if op=='releasePrint' or (op=='export' and d.get('mode','project') not in ('project','geometry')):
+   safety.release(self,d)
+  if op not in ('export','previewPrint'):safety.clear(self)
   self.tool_result=None
   if op not in ('cutPreview','cutApply','risk','save'):self.cut_base.clear()
   self.sync(d)
@@ -618,6 +640,7 @@ class Engine:
     p=read(task/'job.json')
     require(p['key']==key,'项目已失效')
     opt=p['settings'];opt.setdefault('diameter',.4);machines.validate(opt['machine'],opt['nozzle'],opt['diameter'])
+    require(type(opt.setdefault('strict_official',False)) is bool,'保存的严格官方参数模式无效。')
     if not p.get('recommendedFaceDefault'):
      # Earlier jobs used Z for every untouched part. Keep explicit non-Z axes
      # and all per-copy poses; a newly chosen Z must survive the next reopen.
@@ -667,7 +690,7 @@ class Engine:
   elif op=='rotate':self.rotate(d)
   elif op=='safety':self.tool_result=safety.review(self)
   elif op=='export':safety.export(self,d)
-  elif op=='releasePrint':safety.release(self,d)
+  elif op=='previewPrint':safety.preview(self,d)
   elif op=='cancelPrint':pass
   elif op=='save':pass
   elif op in ('template','restore'):
@@ -702,7 +725,7 @@ class Engine:
   def run():
    try:
     self.action(op,d)
-    if op not in ('storage','risk','cutPreview','safety','cancelPrint') and not (op=='open' and d.get('startup')):self.persist()
+    if op not in ('storage','risk','cutPreview','safety','cancelPrint','statics') and not (op=='open' and d.get('startup')):self.persist()
    except Exception as e:
     self.status['error']=str(e)[:450] or '处理失败，请查看日志'
     with (DATA/'studio.log').open('a',encoding='utf8') as log:traceback.print_exc(file=log)

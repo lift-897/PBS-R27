@@ -24,7 +24,7 @@ def runtime():
 def branded(src):
  return (root/src).read_text(encoding='utf-8').replace('{{PRODUCT}}',DISPLAY_NAME).encode('utf-8')
 def application():
- for n in ['ui','templates','storage.py','packstore.py','machines.py','machines.json','catalog_profiles.py','preset_index.json','ai_bridge.py','sample.zip','server.py','geo.py','perforation.py','faceplan.py','meshcut.py','cutdesign.py','recovery.py','spaghetti.py','safety.py','trustcheck.py','pathcheck.py','filaments.py','weight.py','weighing.py','nesting.py','importer.py','swpreview.py','slicer.py','layout.py','engine.py','branding.py','brand.ico']:
+ for n in ['ui','templates','storage.py','packstore.py','machines.py','machines.json','catalog_profiles.py','preset_index.json','ai_bridge.py','sample.zip','server.py','statics.py','geo.py','perforation.py','faceplan.py','meshcut.py','cutdesign.py','recovery.py','spaghetti.py','safety.py','trustcheck.py','pathcheck.py','filaments.py','weight.py','weighing.py','nesting.py','importer.py','swpreview.py','slicer.py','layout.py','engine.py','branding.py','brand.ico']:
   cpy(root/n,app/n)
  cpy(root.parent/'skills/pbs-r27',dest/'skills/pbs-r27')
  cpy(root.parent/'skills/使用说明.md',dest/'skills/使用说明.md')
@@ -32,7 +32,7 @@ def application():
   cpy(built/'wv/lib/net462'/n,dest/n)
  cpy(built/'wv/runtimes/win-x64/native/WebView2Loader.dll',dest/'WebView2Loader.dll')
  cpy(built/'wv/LICENSE.txt',dest/'WebView2-LICENSE.txt')
- for n in ['LICENSE','LICENSES','NOTICE.md','AI-SETUP.md','BUILD.md','requirements.txt','setup']:
+ for n in ['LICENSE','LICENSES','NOTICE.md','INTEGRITY.md','AI-SETUP.md','BUILD.md','requirements.txt','setup']:
   cpy(root.parent/n,dest/n)
  for n in ['README.html','README.pdf','练习件_双孔侧板.zip']:
   cpy(root.parent/'docs'/n,dest/n)
@@ -57,7 +57,7 @@ def archive():
  skill=folder/'skills/pbs-r27'
  for f in ['SKILL.md','scripts/pbs.py','scripts/pbs.ps1','scripts/mcp_server.py','agents/openai.yaml','references/commands.md']:
   assert (skill/f).read_bytes()==(root.parent/'skills/pbs-r27'/f).read_bytes(),f
- required=['storage.py','packstore.py','machines.py','machines.json','catalog_profiles.py','preset_index.json','ai_bridge.py','ui/storage.js','ui/storage.css','ui/device.js','ui/device.css','importer.py','engine.py','server.py','swpreview.py','geo.py','perforation.py','faceplan.py','meshcut.py','cutdesign.py','recovery.py','spaghetti.py','safety.py','trustcheck.py','pathcheck.py','filaments.py','weight.py','weighing.py','nesting.py','slicer.py','layout.py','ui/main.js','ui/viewer.js','ui/index.html','ui/actions.js','ui/studio.js','ui/faceEditor.js','ui/riskmap.js','ui/riskmap.css','ui/safety.js','ui/safety.css','ui/studio.css','ui/weigh.js','ui/style.css','branding.py','brand.ico','ui/brand.png']
+ required=['statics.py','ui/statics.js','ui/statics.css','storage.py','packstore.py','machines.py','machines.json','catalog_profiles.py','preset_index.json','ai_bridge.py','ui/storage.js','ui/storage.css','ui/device.js','ui/device.css','importer.py','engine.py','server.py','swpreview.py','geo.py','perforation.py','faceplan.py','meshcut.py','cutdesign.py','recovery.py','spaghetti.py','safety.py','trustcheck.py','pathcheck.py','filaments.py','weight.py','weighing.py','nesting.py','slicer.py','layout.py','ui/main.js','ui/viewer.js','ui/index.html','ui/actions.js','ui/studio.js','ui/faceEditor.js','ui/riskmap.js','ui/riskmap.css','ui/safety.js','ui/safety.css','ui/studio.css','ui/weigh.js','ui/style.css','branding.py','brand.ico','ui/brand.png']
  for name in required:
   assert (folder/'app'/name).read_bytes()==(root/name).read_bytes(),name
  with zipfile.ZipFile(tmp,'w',compression=zipfile.ZIP_DEFLATED,compresslevel=3) as z:

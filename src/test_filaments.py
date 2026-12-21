@@ -8,6 +8,7 @@ import json
 import os
 import tempfile
 import unittest
+from unittest.mock import patch
 from zipfile import ZipFile
 
 import filaments
@@ -118,19 +119,25 @@ class Materials(unittest.TestCase):
             for ident, items in [('Bambu PETG HF',[first]), ('Bambu ABS',[first,dict(first,x=185,copy=2)])]:
                 active = filaments.resolve(template,machine,nozzle,studio,ident,self.dest)
                 expected = slicer._configure(active,machine,nozzle)
-                result = slicer.export(active,machine,nozzle,items,dict(mode='both',studio=studio),
-                                       self.root,progress=lambda _:None)
-                self.assertTrue(result['sliced'],result)
-                for file in result['files']:
-                    with ZipFile(self.root/file) as z:
-                        self.assertEqual(json.loads(z.read(slicer.SET)),expected)
-                        if slicer.CODE in z.namelist():
-                            code = z.read(slicer.CODE).decode('utf8','replace')
-                            self.assertIn('; filament_type = '+expected['filament_type'][0], code)
-                            self.assertIn('; nozzle_temperature = '+expected['nozzle_temperature'][0],code)
-                            self.assertIn('; enable_prime_tower = 1',code)
-                            self.assertIn('; OBJECT_ID: 101',code)
-                            self.assertEqual('; OBJECT_ID: 102' in code, len(items)==2)
+                project = slicer.export(active,machine,nozzle,items,dict(mode='project',studio=studio),
+                                        self.root,progress=lambda _:None)
+                with ZipFile(self.root/project['files'][0]) as z:
+                    self.assertEqual(json.loads(z.read(slicer.SET)),expected)
+                    self.assertNotIn(slicer.CODE,z.namelist())
+                validate = slicer._validate_slice
+                def inspect(z,*args):
+                    validated = validate(z,*args)
+                    code = z.read(slicer.CODE).decode('utf8','replace')
+                    self.assertIn('; filament_type = '+expected['filament_type'][0], code)
+                    self.assertIn('; nozzle_temperature = '+expected['nozzle_temperature'][0],code)
+                    self.assertIn('; enable_prime_tower = 1',code)
+                    self.assertIn('; OBJECT_ID: 101',code)
+                    self.assertEqual('; OBJECT_ID: 102' in code, len(items)==2)
+                    return validated
+                with patch.object(slicer,'_validate_slice',side_effect=inspect):
+                    settings=dict(mode='preview',studio=studio,_stock=dict(id=ident,nozzle=nozzle),_base=template)
+                    result=slicer.export(active,machine,nozzle,items,settings,self.root,progress=lambda _:None)
+                self.assertTrue(result['sliced'] and not result['files'] and result['releaseBlocked'])
 
 
 class ObjectSegments(unittest.TestCase):

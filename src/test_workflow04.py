@@ -50,8 +50,8 @@ def check(data):
     validate_export(app,'project')
     if os.environ.get('PBS_TEST_STUDIO'):
         app.pref['studio'] = os.environ['PBS_TEST_STUDIO']
-        run(app, 'export', mode='print')
-        validate_export(app,'print')
+        run(app, 'previewPrint')
+        validate_export(app,'preview')
     changes = snapshot(app)['updates']
     changes[pid]['delta'][hole['id']] = 0
     run(app, 'plan', updates=changes)

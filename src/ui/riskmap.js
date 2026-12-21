@@ -149,7 +149,7 @@ const riskOverlay=(()=>{
    '<div class="mapNotice">几何风险 · 无法检测实机状态</div>'
  }
  function footer(){
-  return state.plates?'<button id="mapPlate" class="soft">整盘安全检查</button>':''
+  return state.plates?'<button id="mapPlate" class="soft">整盘工程复核</button>':''
  }
  function bindPlate(){bind('mapPlate',()=>{if(!locked&&state.plates)exportCheck('project')})}
  function notice(message,action=false){

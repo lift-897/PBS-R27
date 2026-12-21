@@ -20,6 +20,16 @@ MCP = os.environ.get("PBS_MCP_BRIDGE") == "1"
 AXES = ("auto", "X", "-X", "Y", "-Y", "Z", "-Z")
 FIELDS = ("selected", "qty", "infill", "support", "orientation")
 DETAILS = ("summary", "parts", "holes", "roots", "risks", "issues", "plates", "mass", "settings")
+RELEASE_NOTE = "本版暂停交付上机文件，仅可导出可编辑工程或 STL。临时离线切片只供复核。"
+SIDES = ("-X","+X","-Y","+Y","-Z","+Z")
+
+
+def output_scope(profile):
+    # Legacy indexes use "slice" to describe the local slicer's capability.
+    # That capability never authorizes publishing a machine file.
+    if profile.get("level")=="slice":
+        return dict(profile, level="project", reason=RELEASE_NOTE)
+    return profile
 
 
 def device_names():
@@ -46,20 +56,43 @@ def device_key(value):
 def catalog(a):
     import engine
     app = engine.Engine()
+    settings = engine.base_config()
+    mode = getattr(a,"strict_official",None)
     if not a.device:
+        need(mode is None, "查询严格或兼容模式的可用耗材需指定机型。")
         return dict(engine="0.7", models=len(machines.MODELS), devices=list(DEVICES),
                     diameters=sorted({d for r in machines.MODELS.values() for d in r["diameters"]}),
+                    strict_official_default=strict_mode(settings),
+                    releaseBlocked=True, releaseReason=RELEASE_NOTE,
                     outputs=["project","stl"], mcpRoots=len(bridge.roots(BASE)))
+    if mode is not None:
+        need(mode=="off" or "strict_official" in settings,"当前引擎不支持严格官方参数，请升级 PBS 完整包。")
+        settings["strict_official"] = mode=="on"
+    strict = strict_mode(settings)
     m, n = DEVICES[a.device]
     machines.validate(m, n, a.diameter)
-    result = dict(device=a.device, machine=m, nozzle=n, diameter=a.diameter,
+    result = dict(device=a.device, machine=m, nozzle=n, diameter=a.diameter, strict_official=strict,releaseBlocked=True,
                   limits=machines.limits(m,n), exclude=machines.MODELS[m]["exclude"])
     # A thin temporary job selects the tool for the same profile resolver as the GUI.
-    app.p = dict(settings=dict(engine.base_config(), machine=m, nozzle=n, diameter=a.diameter))
-    p = app.profile(m, True, diameter=a.diameter)
+    app.p = dict(settings=dict(settings, machine=m, nozzle=n, diameter=a.diameter))
+    p = output_scope(app.profile(m, True, diameter=a.diameter))
     result.update(level=p["level"], reason=p.get("reason",""), default=p.get("material"))
     if p["level"]!="geometry":
-        result["options"] = [r["name"] for r in app.material_catalog(m,n,a.diameter)]
+        if strict:
+            import safety
+            import trustcheck
+            trust = safety.audit(app)[1]
+            if not trust["project"]:
+                result.update(level="geometry", reason=safety.restriction(trust))
+                return result
+        result["options"] = []
+        for row in app.material_catalog(m,n,a.diameter):
+            if strict and row["id"]:
+                try:
+                    trustcheck.check_strict_stock(m,n,app.pref.get("studio"),row["id"])
+                except ValueError:
+                    continue
+            result["options"].append(row["name"])
     return result
 
 
@@ -76,8 +109,25 @@ def arguments():
         m = cmds.add_parser(command, allow_abbrev=False)
         m.add_argument("--device", type=device_key, choices=DEVICES, default="h2d-right" if command=="materials" else None)
         m.add_argument("--diameter", type=float, default=.4)
+        m.add_argument("--strict-official", choices=("on", "off"))
     g = cmds.add_parser("gui")
     g.add_argument("job")
+    review = cmds.add_parser("path-review",allow_abbrev=False)
+    review.add_argument("job")
+    review.add_argument("--revision",required=True)
+    s = cmds.add_parser("statics", allow_abbrev=False)
+    s.add_argument("job")
+    s.add_argument("--revision",required=True)
+    s.add_argument("--row",type=int,required=True)
+    s.add_argument("--copy",type=int)
+    s.add_argument("--mode",choices=("preview","solve"),default="preview")
+    s.add_argument("--detail",choices=("regular","dense"),default="regular")
+    s.add_argument("--mesh-id")
+    s.add_argument("--fixed",choices=SIDES)
+    s.add_argument("--load",choices=SIDES)
+    s.add_argument("--force",nargs=3,type=float)
+    s.add_argument("--e",type=float)
+    s.add_argument("--nu",type=float)
     q = cmds.add_parser("show", allow_abbrev=False)
     q.add_argument("job")
     q.add_argument("detail", choices=DETAILS, nargs="?", default="summary")
@@ -97,6 +147,8 @@ def arguments():
     r.add_argument("--material")
     r.add_argument("--gap", type=float)
     r.add_argument("--nest", choices=("on", "off"))
+    r.add_argument("--strict-official", choices=("on", "off"),
+                   help="严格官方参数。新任务默认 on，续办保留原值。关闭需用户明确授权。")
     r.add_argument("--infill", type=int)
     r.add_argument("--support", choices=("inherit", "normal", "tree", "off"))
     r.add_argument("--out")
@@ -109,6 +161,12 @@ def arguments():
     for key in ("part", "hole", "recover", "guard"):
         r.add_argument("--"+key, action="append", default=[])
     a = top.parse_args()
+    if a.command=="statics":
+        inputs = (a.mesh_id,a.fixed,a.load,a.force,a.e,a.nu)
+        if a.mode=="preview":
+            need(all(x is None for x in inputs),"预览只选任务、行号、副本和网格。求解请指定 --mode solve。")
+        else:
+            need(all(x is not None for x in inputs),"求解需提供预览 meshId、固定面、载荷面、三轴力 N、弹性模量 MPa 和泊松比。")
     if a.command == "run":
         need(sum(bool(x) for x in (a.path, a.job, a.sample)) == 1, "指定文件、--sample 或 --job 三选一。")
         need(a.gap is None or 10 <= a.gap <= 45, "间距 10–45 mm。")
@@ -160,11 +218,25 @@ def holes(job):
                        **fields(h,"kind","d","w","h","depth","center","editable","suggest","delta","target","keepFillet","note"))
 
 
+def strict_mode(settings):
+    # Legacy jobs predate the strict policy. Never infer strictness from their age or preset.
+    mode = settings.get("strict_official", False)
+    need(type(mode) is bool, "任务的严格参数设置无效，请回到桌面端核对。")
+    return mode
+
+
 def show(a, idx, job):
     if a.detail == "summary":
-        return idx["summary"]
+        summary = idx["summary"]
+        if "strict_official" not in summary:
+            # A desktop handoff or an older index has only the persisted job setting.
+            summary = dict(summary, strict_official=strict_mode(job["settings"]))
+        if summary.get("level")=="slice":
+            summary = dict(summary,level="project",scope=RELEASE_NOTE)
+        return dict(summary, releaseBlocked=True)
     if a.detail == "settings":
-        return dict(job=a.job, settings=job["settings"], profile=idx["profile"])
+        settings = job["settings"]
+        return dict(job=a.job, settings=dict(settings,strict_official=strict_mode(settings)), profile=output_scope(idx["profile"]))
     need(1<=a.limit<=40 and a.offset>=0, "limit 为 1–40，offset 从 0 开始。")
     if a.detail=="parts":
         items = parts(job)
@@ -205,6 +277,8 @@ def configure(app, a, fresh):
     import layout
     job = app.p
     opt = job["settings"].copy()
+    if a.strict_official is not None:
+        opt["strict_official"] = a.strict_official == "on"
     if a.device:
         opt["machine"], opt["nozzle"] = DEVICES[a.device]
     opt["diameter"] = a.diameter if a.diameter is not None else opt.get("diameter",.4)
@@ -224,7 +298,7 @@ def configure(app, a, fresh):
         # Geometry-only placeholders carry no print parameters. Keep the same
         # original part settings as a manual device switch in the GUI.
         if profile["level"]!="geometry":
-            default_fill = profile["infill"]
+            default_fill = app.default_infill(opt) if hasattr(app,"default_infill") else profile["infill"]
     for p in job["parts"]:
         pid = p["id"]
         u = updates[pid] = fields(p,*FIELDS)
@@ -283,6 +357,7 @@ def configure(app, a, fresh):
             u.setdefault("target",{})[k] = number
         u.setdefault("delta",{})[k] = delta
     app.action("save",dict(key=job["key"],settings=opt,updates=updates))
+    need(strict_mode(job["settings"]) == strict_mode(opt), "引擎未应用指定的参数模式，请核对 PBS 版本。")
     if a.material is not None:
         m = opt["machine"]
         catalog = app.material_catalog(m,opt["nozzle"],opt["diameter"])
@@ -318,7 +393,7 @@ def detail_view(app, a):
     """Persist an index for follow-up questions without serializing the GUI or reading job history."""
     job = app.p
     opt = job["settings"]
-    profile = app.profile(opt["machine"])
+    profile = output_scope(app.profile(opt["machine"]))
     selected = [p for p in job["parts"] if p["selected"]]
     device = next(k for k,v in DEVICES.items() if v==(opt["machine"], opt["nozzle"]))
     review = [p for p in job["parts"] if not p["selected"] and p["state"]=="review"]
@@ -329,9 +404,10 @@ def detail_view(app, a):
     rows = {p["id"]:i for i,p in enumerate(job["parts"],1)}
     flags = []
     summary = dict(job=app.jobs.parent.name, revision=secrets.token_hex(6), status=a.to, device=device,
+                   strict_official=strict_mode(opt),releaseBlocked=True,
                    diameter=opt["diameter"],level=profile["level"],material=profile["material"],
                    rows=total, selected=len(selected), pieces=qty, pending=len(review), qtySource=origins)
-    if profile.get("reason") and profile["level"]!="slice":
+    if profile.get("reason") and profile.get("reason")!=RELEASE_NOTE:
         summary["scope"]=profile["reason"]
     if job["roots"]:
         summary["assemblies"] = len(job["roots"])
@@ -395,6 +471,10 @@ def detail_view(app, a):
         for t in tray:
             plates.append(dict(plate=n, row=rows[t["part"]], down=layout.opposite(t["face"]),
                                **fields(t,"copy","rotation","x","y","size","infill","support","guard")))
+            # Keep only the filename and original plan hash, never the mesh payload.
+            idx.setdefault("staticMeshes",[]).append(dict(
+                row=rows[t["part"]], file=Path(t["path"]).name, hash=app._plan_files[t["path"]],
+                **fields(t,"id","copy","face","rotation")))
     for pid,r in app.plates["risks"].items():
         risks.append(dict(row=rows[pid],**fields(r,"level","reasons","proposals","selected","area","overhang")))
     issues.extend(dict(note=x) for x in app.plates["warnings"])
@@ -409,6 +489,22 @@ def detail_view(app, a):
     app.action("safety",{})
     report = app.tool_result
     trust = report["trust"]
+    # Persist the reviewed pose/settings, not a ticket or printer file. The
+    # next process must match the original job, template and all mesh hashes.
+    idx["pathPlan"] = dict(stamp=report["stamp"], template=app._plan_template,
+                           items=app.items,files=app._plan_files,out=app.pref.get("out"),
+                           faces={pid:{side:fields(f,"flat","area","stable","overhang")
+                                       for side,f in faces.items()}
+                                  for pid,faces in app.plates["faces"].items()},
+                           risks={pid:fields(r,"level","reasons","selected","enabled","proposals")
+                                  for pid,r in app.plates["risks"].items()})
+    if summary["strict_official"]:
+        need(trust.get("strict_official") is True,"引擎未确认严格官方参数模式，已停止。请核对 PBS 版本。")
+        if not report["project"]:
+            # Reflect the reviewed job's actual export limit, not just the device capability.
+            scope = "严格模式下无法核验全部参数，查 issues。可导出纯几何 STL。"
+            summary.update(level="geometry",scope=scope)
+            idx["profile"] = dict(profile,level="geometry",reason=scope)
     summary["preset"] = trust["level"]
     summary["blocks"] = len(report["blocks"])
     if report["zones"]:
@@ -422,8 +518,8 @@ def detail_view(app, a):
         if profile["level"]=="geometry":
             stop("当前机型缺少可信工艺，无法估重。")
             return finish()
-        if a.mass=="sliced" and not report["print"]:
-            stop("未通过切片前检查。查 issues，或改用 --mass quick。")
+        if a.mass=="sliced" and not report.get("preview"):
+            stop("暂不具备临时离线切片条件。查 issues，或改用 --mass quick。")
             return finish()
         app.action("weigh",dict(key=job["key"],slice=a.mass=="sliced"))
         summary["grams"] = {k:v for k,v in fields(app.mass,"mode","net","support","total").items() if v is not None}
@@ -461,6 +557,8 @@ def run(a,folder):
     os.environ["SWPRINT_DATA"] = str(folder)
     import engine
     need(engine.ROOT==HOME/"app" and engine.DATA==folder, "请使用 PBS R27 随附运行环境。")
+    if a.strict_official=="on" or (not a.job and a.strict_official is None):
+        need(strict_mode(engine.base_config()), "当前引擎不支持严格官方参数，请升级 PBS 完整包。")
     if not a.job:
         bridge.snapshot(BASE,folder)
 
@@ -476,12 +574,17 @@ def run(a,folder):
             need(a.revision and a.revision == idx["summary"].get("revision"),"版本已失效。请先读取最新摘要，核对后重试。")
         if idx["digest"] != digest(jobfile):
             need(a.to=="list" and not any((a.select,a.include,a.exclude,a.part,a.device,a.diameter,a.material,
-                 a.infill is not None,a.gap is not None,a.support,a.nest)), "任务在窗口中有更改。先 run --job 编号 --to list 刷新。")
+                 a.infill is not None,a.gap is not None,a.support,a.nest,a.strict_official)), "任务在窗口中有更改。先 run --job 编号 --to list 刷新。")
         app.action("open",dict(which=idx["key"]))
     elif a.sample:
         app.action("sample",{})
     else:
         app.action("import",dict(path=str(Path(a.path).resolve())))
+    previous = strict_mode(app.p["settings"])
+    if a.job and previous and a.strict_official=="off":
+        need(a.revision, "关闭严格模式需用户明确授权并传入最新 --revision。")
+    strict = previous if a.strict_official is None else a.strict_official=="on"
+    need(not (strict and a.guard), "严格官方参数模式禁止 --guard 经验参数。保留风险提示，请移除 guard。")
     if a.assembly is not None:
         need(app.sw, "此电脑未检测到 SOLIDWORKS。")
         app.action("native",dict(root=numbered(app.p["roots"],a.assembly),trust=True))
@@ -517,6 +620,98 @@ def run(a,folder):
     return idx["summary"]
 
 
+def statics(a, folder, idx, path):
+    """Read the exact posed STL from the last reviewed plan. No replanning or saving."""
+    summary = idx["summary"]
+    need(a.revision==summary.get("revision"),"任务版本已变化，请查询最新摘要并重新预览。")
+    need(summary.get("status") in ("plan","project","stl") and idx.get("staticMeshes"),
+         "请先用当前版本完成排盘。")
+    rows = [it for it in idx["staticMeshes"] if it["row"]==a.row and
+            (a.copy is None or it["copy"]==a.copy)]
+    need(len(rows)==1,"请查询 plates，指定已排盘的行号和唯一副本号。")
+    saved = rows[0]
+    job = read(path)
+    part = numbered(job["parts"],a.row)
+    ident = part["id"]+"_"+str(saved["copy"])
+    need(saved["id"]==ident and part["selected"],"副本与任务不匹配，请重新排盘。")
+    name = saved["file"]
+    need(re.fullmatch(r"[a-zA-Z0-9_-]+\.stl",name),"排盘文件名无效，请重新排盘。")
+    target = path.parent/"plan"/name
+    need(target.resolve()==target and target.is_file(),"排盘缓存已变化，请重新排盘。")
+    need(a.mode!="solve" or a.mesh_id==saved["hash"],"网格编号不符，请重新预览。")
+    os.environ["SWPRINT_DATA"] = str(folder)
+    import engine
+    need(engine.ROOT==HOME/"app" and engine.DATA==folder,"请使用 PBS R27 随附运行环境。")
+    app = engine.Engine()
+    app.p, app.task = job, path.parent
+    if part.get("cut"):
+        verify_cache(app)
+    app.items = [[dict(part=part["id"],name=part["name"],path=str(target),
+                       **fields(saved,"id","copy","face","rotation"))]]
+    app._plan_files = {str(target):saved["hash"]}
+    opts = fields(vars(a),"mode","detail","fixed","load","force","e","nu")
+    app.action("statics",dict(opts,key=job["key"],itemId=ident,meshId=a.mesh_id))
+    raw = app.tool_result
+    need(raw and raw.get("meshId")==saved["hash"] and digest(path)==idx["digest"],
+         "排盘网格或任务已变化，请重新排盘并预览。")
+    out = dict(job=a.job,revision=a.revision,row=a.row,status=a.mode,detail=a.detail,
+               note="仅均匀实心线弹性静力初筛，未模拟打印填充、层间强度或实际连接，不能保证承载。",
+               **fields(raw,"copy","meshId","available","dims","delta","hasCut","baselineIssue"))
+    if a.mode=="solve":
+        out.update(units=dict(force="N",e="MPa",stress="MPa",travel="mm"),
+                   **fields(raw["result"],"nodes","reaction","stress","travel","coarse","change"))
+        if "baseline" in raw:
+            out["baseline"] = fields(raw["baseline"],"stress","travel","removed","change")
+    return out
+
+
+def path_review(a,folder,idx,path):
+    """Technical review of the last plan, without operator confirmation, masks or exports."""
+    summary=idx["summary"]
+    need(a.revision==summary.get("revision"),"任务版本已变化，请查询最新摘要。")
+    result=dict(job=a.job,revision=a.revision,status="needs_input",releaseBlocked=True,
+                note="候选段数不是碰撞次数，可能含擦拭或回抽。仅筛查喷嘴中心与近两层挤出线，不能排除喷头和风罩、启停、翘曲等风险。本版禁止交付上机文件。")
+    if not idx.get("pathPlan") or summary.get("status") not in ("plan","project","stl"):
+        return dict(result,reason="请用当前版本完成排盘，并提供最新 revision。")
+    os.environ["SWPRINT_DATA"]=str(folder)
+    import engine, safety, weighing
+    need(engine.ROOT==HOME/"app" and engine.DATA==folder,"请使用 PBS R27 随附运行环境。")
+    try:
+        need(hasattr(weighing,"technical_path_review"),"请使用支持离线路径复核的新版本重新排盘。")
+        plan=idx["pathPlan"]
+        app=engine.Engine()
+        app.p,app.task=read(path),path.parent
+        app.items=plan["items"]
+        app.plates=dict(faces=plan["faces"],risks=plan["risks"],nested=summary.get("nested",0))
+        app._plan_files,app._plan_template=plan["files"],plan["template"]
+        app.pref["out"]=plan["out"]  # Fingerprint includes this path. No export is requested.
+        need(len(app.items)==summary["plates"] and sum(map(len,app.items))==summary["pieces"],
+             "排盘数量不一致，请重新排盘。")
+        for tray in app.items:
+            for item in tray:
+                mesh=Path(item["path"])
+                need(mesh.parent==app.task/"plan" and mesh.suffix==".stl" and
+                     mesh.resolve()==mesh and mesh.is_file() and not item.get("maskZones"),
+                     "排盘缓存已变更，请重新排盘。")
+        safety.check_plan(app)
+        cfg,_=safety.audit(app)
+        need(safety.fingerprint(app,cfg)==plan["stamp"],"排盘或设置已改变，请重新排盘。")
+        reports=weighing.technical_path_review(app)
+        need(len(reports)==len(app.items) and digest(path)==idx["digest"],"任务已变化，请重新排盘。")
+    except (ValueError,RuntimeError,OSError) as exc:
+        return dict(result,reason=str(exc)[:280] or "离线复核未完成，请检查本机 Studio 与排盘。")
+    if MCP:
+        bridge.check_access(BASE,idx)
+    plates=[]
+    for n,p in enumerate(reports,1):
+        t=p["travel"]
+        plates.append(dict(plate=n,**fields(p,"layers","first_layer_gap_mm","closest_parts","warnings"),
+                           travel=dict(**fields(t,"moves","unassessed","candidates","descending","retracting"),
+                                       examples=t.get("examples",[])[:2])))
+    result.update(status="reviewed",plates=plates,totalCandidates=sum(p["travel"]["candidates"] for p in plates))
+    return result
+
+
 def main(a):
     if MCP and getattr(a,"out",None):
         bridge.authorized(BASE,a.out,output=True)
@@ -524,7 +719,7 @@ def main(a):
         import engine
         p=BASE/"preferences.json"
         studio=read(p).get("studio") if p.exists() else engine.detect()
-        return dict(bridge=2, engine="0.7", sw=engine.cad_present(), studio=Path(studio or "").is_file(),
+        return dict(bridge=2, engine="0.7", releaseBlocked=True, sw=engine.cad_present(), studio=Path(studio or "").is_file(),
                     models=len(machines.MODELS), tools=len(DEVICES), outputs=["project","stl"])
     if a.command in ("materials","catalog"):
         return catalog(a)
@@ -565,11 +760,17 @@ def main(a):
         if a.command=="gui":
             return desktop(folder,idx)
         if digest(path)!=idx["digest"]:
-            if MCP and a.detail=="summary":
+            if MCP and getattr(a,"detail",None)=="summary":
                 return dict(job=a.job, status="needs_input", revision=idx["summary"]["revision"],
                             reason="窗口已修改任务。只传 job、revision 和 to=list 刷新，再核对行号。")
             raise ValueError("已变更。先 run --job 编号 --to list 刷新。")
-        return show(a,idx,read(path) if a.detail in ("parts","holes","roots","settings") else {})
+        if a.command=="path-review":
+            return path_review(a,folder,idx,path)
+        if a.command=="statics":
+            return statics(a,folder,idx,path)
+        read_job = a.detail in ("parts","holes","roots","settings") or (
+            a.detail=="summary" and "strict_official" not in idx["summary"])
+        return show(a,idx,read(path) if read_job else {})
 
 
 if __name__ == "__main__":

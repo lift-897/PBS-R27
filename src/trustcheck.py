@@ -114,6 +114,29 @@ def _system(studio, machine, nozzle, reference, name):
     return preset, filled
 
 
+def _strict_material(name, preset, filled):
+    # The unchanged first slot and explicitly selected ABS slot already
+    # exist in the pinned reference. Neither is rebuilt from missing keys.
+    if name == 'Bambu ABS':
+        return
+    _require(preset is not None, '严格官方参数模式无法核验该耗材来源。请恢复模板默认耗材，或仅导出 STL。')
+    _require(not filled, '严格官方参数模式禁止 PBS 补齐耗材缺项。请恢复模板默认耗材，或仅导出 STL。缺项：'
+             + '、'.join(sorted(filled)))
+
+
+def check_strict_stock(machine, nozzle, studio, name):
+    """Reject unsupported material choices before replacing a task's derived file."""
+    if name == 'Bambu ABS':
+        return
+    reference = _read(_TEMPLATES / (machine + '.json'))
+    _require(digest(reference) == _PINS[machine]['baseline'], '内置参考工程校验失败，请重新安装')
+    try:
+        preset, filled = _system(studio, machine, nozzle, reference, name)
+    except (OSError, ValueError, TypeError, KeyError, IndexError, RecursionError) as exc:
+        raise ValueError('严格官方参数模式无法核验所选耗材，请选用内置耗材。') from exc
+    _strict_material(name, preset, filled)
+
+
 # This is a positive list of existing user controls, not a blacklist of
 # known machine commands. Unknown settings and new Studio fields stay closed.
 _CHOICES = {
@@ -218,7 +241,7 @@ def _decision(level, issues, changes, fields, checksum):
                 issues=issues, changes=changes, fields=fields, digest=checksum)
 
 
-def audit(template, machine, nozzle, studio=None, stock=None, *, base=None):
+def audit(template, machine, nozzle, studio=None, stock=None, *, base=None, strict_official=False):
     """Inspect original unmapped settings. Never mutate the caller's template.
 
     'review' is a trusted project without a verified local slicing environment.
@@ -228,6 +251,7 @@ def audit(template, machine, nozzle, studio=None, stock=None, *, base=None):
     changes, fields, issues = [], [], []
     checksum = ''
     try:
+        _require(type(strict_official) is bool, '严格官方参数模式须为布尔值。')
         _require(machine in _PINS and type(nozzle) is int and
                  nozzle in ((1,2) if machine == 'H2D' else (1,)), '机型或喷嘴不受支持')
         trusted = _read(_TEMPLATES / (machine+'.json'))
@@ -251,6 +275,9 @@ def audit(template, machine, nozzle, studio=None, stock=None, *, base=None):
             if len(rejected) >= 8:
                 break
         _require(not rejected, '模板与受保护基准不符，请恢复内置模板。' + '、'.join(rejected))
+        if strict_official:
+            _require(digest(original) == _PINS[machine]['baseline'],
+                     '严格官方参数模式不允许自定义工艺，请恢复内置模板后重新排盘，或仅导出 STL。')
         _require(original['sparse_infill_density'].endswith('%'), '填充率无效')
         name = trusted['filament_settings_id'][0].split('@')[0].strip()
         if stock is not None:
@@ -273,6 +300,8 @@ def audit(template, machine, nozzle, studio=None, stock=None, *, base=None):
 
         approved, source = original, '模板'
         if stock is not None:
+            if strict_official:
+                _strict_material(name, preset, filled)
             # The release also provides a verified offline ABS slot. Never
             # trust the arbitrary second slot of an imported project.
             if name == 'Bambu ABS':

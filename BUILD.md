@@ -1,4 +1,4 @@
-# 在 Windows x64 上从源码构建 PBS R27 0.7.1 beta.1
+# 在 Windows x64 上从源码构建 PBS R27 0.7.2 beta.1
 
 在源代码根目录打开 PowerShell 5.1 或 7。三个模式互相独立，选择符合目的的一项即可。脚本只把依赖安装到仓库内的虚拟环境，不修改系统 Python。
 
@@ -102,17 +102,11 @@ $pbs = Join-Path $appDir 'skills\pbs-r27\scripts\pbs.ps1'
 
 在项目根目录分别执行 `python -B src/test_storage.py` 和 `python -B src/test_packstore.py`。两项使用临时目录，不读写真实任务。用两个相同示例验证按内容去重、独立恢复及清理范围。测试工作盘断开、原始文件变化、空间不足和归档中断时，务必使用测试副本。
 
-## 准备 v0.7.1-beta.1 附件
+## 准备 v0.7.2-beta.1 附件
 
-| 内容 | 文件 |
-| --- | --- |
-| Windows 完整包 | `PBS_R27_Beta_x64.zip` |
-| 手册和安装单 | `README.pdf`、`PBS_R27_AI_Setup.pdf` |
-| 试件 | `PBS_R27_tools_demo.zip`、`PBS_R27_nesting_demo.zip`、`PBS_R27_face_demo.zip`、`PBS_R27_safety_demo.zip` |
-| 独立 Skill 与机型表 | `PBS_R27_Skill.zip`、`PBS_R27_matrix.csv` |
-| 校验清单 | `SHA256SUMS.txt` |
+在 src 下运行 `python -B -m unittest test_statics test_strict_official`，在根目录运行 `setup/Test-Connect-PBS.ps1`。本地构建结果未进行 Windows 发布者签名。未授权时禁止上传。
 
-完整包之外的附件需单独准备。用九个最终文件生成校验清单，合计十个附件。逐一核对文件名、版本、下载链接和校验值。避免打入个人路径、图纸、任务缓存、授权记录、绑定信息或本机快捷方式。
+发行包、README.pdf、PBS_R27_Skill.zip、PBS_R27_matrix.csv 与 SHA256SUMS.txt 应以实际发布页为准。先完成 ZIP，再将其名称、版本和 SHA-256 写入仓库根目录的 release-lock.json。这个文件不打入 ZIP，避免循环引用。同步更新 setup/Connect-PBS.ps1 的固定标签及 CI 测试。草稿中检查无用户模型或凭据，附件通过校验后才发布不可变版本。新版本必须使用新标签。见 [下载校验](INTEGRITY.md)。
 
 ## 依赖与常见问题
 

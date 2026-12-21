@@ -1,10 +1,8 @@
-"""PBS 0.6. Bind reviews to plate contents. No machine or network I/O."""
+"""Bind editable exports and ephemeral offline reviews to the current layout."""
 from pathlib import Path
 import hashlib
 import json
 import secrets
-import shutil
-import tempfile
 
 import layout
 import slicer
@@ -27,10 +25,31 @@ def audit(app):
     cfg = slicer.read_template(app.template(m))
     import catalog_profiles
     d=o.get("diameter",.4)
-    if not catalog_profiles.legacy(m,d):
-        return cfg,catalog_profiles.audit(app.pref.get("studio"),m,o["nozzle"],d,cfg)
-    return cfg, trustcheck.audit(cfg, m, o["nozzle"], app.pref.get("studio"),
-                                 stock=app.p.get("stock"), base=app.base_template(m))
+    strict=o.get("strict_official",False)
+    require(type(strict) is bool,"严格官方参数模式须为布尔值。")
+    legacy=catalog_profiles.legacy(m,d)
+    if not legacy:
+        trust=catalog_profiles.audit(app.pref.get("studio"),m,o["nozzle"],d,cfg)
+    else:
+        trust=trustcheck.audit(cfg, m, o["nozzle"], app.pref.get("studio"),
+                               stock=app.p.get("stock"), base=app.base_template(m),
+                               strict_official=strict)
+    trust["strict_official"]=strict
+    if strict:
+        blocked=[]
+        if legacy and m in app.pref.get("custom",{}):
+            blocked.append("严格官方参数模式不使用自定义模板，请恢复内置模板后重新排盘，或仅导出 STL。")
+        if (any(it.get("guard") for tray in app.items or [] for it in tray) or
+                any(r.get("enabled") or r.get("selected") for r in (app.plates or {}).get("risks",{}).values())):
+            blocked.append("严格官方参数模式检测到已应用的防炒面建议，请重新排盘。")
+        if any(f.get("source") in ("建议","未知") for f in trust["changes"]+trust["fields"]):
+            blocked.append("严格官方参数模式不允许未核验参数或 PBS 兼容补值。")
+        if blocked:
+            trust.update(level="blocked",project=False,print=False,issues=blocked+trust["issues"])
+    # The internal preset audit tests slicing eligibility only. Never expose
+    # it to callers as permission to issue a printer file.
+    trust.update(preview=trust['print'],print=False,releaseBlocked=True,releaseReason=slicer.RELEASE_BLOCK)
+    return cfg,trust
 
 
 def restriction(trust):
@@ -132,12 +151,13 @@ def review(app):
         notes.append("存在封闭内腔。默认保留原支撑设置，需核对支撑能否取出及腔顶桥接。")
     if app.plates.get("nested"):
         notes.append("已使用空位套排。请核对小件与外圈之间的支撑和 Brim。")
-    if trust["print"] and not Path(app.pref.get("studio") or "").is_file():
+    if trust["preview"] and not Path(app.pref.get("studio") or "").is_file():
         blocks.append("未配置 Bambu Studio，请指定本机切片程序。")
     require(stamp == fingerprint(app,cfg), "核查期间排盘文件已变化，请重新排盘。")
     report = dict(token=secrets.token_hex(16),stamp=stamp,trust=trust,blocks=blocks,
                   notes=list(dict.fromkeys(notes)),rows=rows,zones=zones,
-                  print=bool(trust["project"] and trust["print"] and not blocks),
+                  print=False,releaseBlocked=True,releaseReason=slicer.RELEASE_BLOCK,
+                  preview=bool(trust["project"] and trust["preview"] and not blocks),
                   project=bool(trust["project"]),machine=app.p["settings"]["machine"],
                   nozzle=app.p["settings"]["nozzle"],profile=app.profile(app.p["settings"]["machine"]))
     app.review = report
@@ -145,14 +165,15 @@ def review(app):
 
 
 def validate(app, data, mode):
+    require(mode in ("project","preview"),slicer.RELEASE_BLOCK)
     report = app.review
     require(report and app.items and data.get("ticket")==report["token"],"核查已失效，请重新检查。")
     cfg,trust = audit(app)
     require(fingerprint(app,cfg)==report["stamp"] and trust==report["trust"],
             "设备预设、模型或排盘已变化，请重新检查。")
     require(report["project"] and trust["project"], restriction(trust))
-    if mode=="print":
-        require(report["print"] and trust["print"],"上机导出已拦截。" + " ".join((report["blocks"]+trust["issues"])[:3]))
+    if mode=="preview":
+        require(report["preview"] and trust["preview"],"临时切片已拦截。" + " ".join((report["blocks"]+trust["issues"])[:3]))
         required = ["machine","material","plate","condition","risks"]
         if report["zones"]:
             required.append("cavities")
@@ -166,9 +187,10 @@ def validate(app, data, mode):
 
 
 def clear(app):
-    if app.pending_print:
-        app.pending_print["temp"].cleanup()
-        app.pending_print = None
+    # Expire even a staged ticket inherited from an older engine.
+    pending,app.pending_print=app.pending_print,None
+    if pending and pending.get("temp"):
+        pending["temp"].cleanup()
     app.review = None
 
 
@@ -200,18 +222,29 @@ def export(app, data):
     import storage
     require(not storage.internal(app,Path(app.pref["out"])), "请在任务工作区之外选择导出目录。")
     mode=data.get("mode","project")
-    require(mode in ("geometry","project","print"),"请选择独立导出类型。")
+    if mode not in ("geometry","project") or data.get("slice"):
+        release(app,data)
     if mode=="geometry":
         clear(app)
         return raw_geometry(app)
-    # Offline tools may write editable projects only. They cannot apply masks
-    # or obtain a machine file without the complete review handshake.
+    # Offline tools may export bare editable projects. Masking a cavity
+    # requires a current visual review. No branch publishes a printer file.
     if mode=="project" and "ticket" not in data:
         require(not data.get("masks"),"屏蔽内腔需要先核对剖面。")
         clear(app)
         report=review(app)
         data=dict(data,ticket=report["token"],confirmed=True)
     cfg,report=validate(app,data,mode)
+    masks,requested = _masks(report,data)
+    audit_record=dict(machine=report["machine"],nozzle=report["nozzle"],trust=report["trust"],
+                      rows=report["rows"],notes=report["notes"],blocks=report["blocks"],
+                      masks=requested,checks=data.get("checks",{}),stamp=report["stamp"],
+                      releaseBlocked=True,releaseReason=slicer.RELEASE_BLOCK)
+    app._write("project",Path(app.pref["out"]),cfg,masks,audit_record)
+    clear(app)
+
+
+def _masks(report,data):
     requested=data.get("masks",[])
     require(isinstance(requested,list) and all(isinstance(x,str) for x in requested)
             and set(requested)<={z["key"] for z in report["zones"] if z["enabled"] and z["outline"] and z["section"]},
@@ -220,73 +253,26 @@ def export(app, data):
     for key in requested:
         ident,k=key.rsplit(":",1)
         masks.setdefault(ident,[]).append(int(k))
-    audit_record=dict(machine=report["machine"],nozzle=report["nozzle"],trust=report["trust"],
-                      rows=report["rows"],notes=report["notes"],blocks=report["blocks"],
-                      masks=requested,checks=data.get("checks",{}),stamp=report["stamp"])
-    if mode=="project":
-        app._write(mode,Path(app.pref["out"]),cfg,masks,audit_record)
-        clear(app)
-        return
-    require(not app.pending_print,"已有待确认切片，请重新检查。")
-    temp=tempfile.TemporaryDirectory(prefix="PBS-review-")
-    old_mass=app.mass
-    app.result=None
+    return masks,requested
+
+
+def preview(app,data):
+    """Consume one review and retain only metrics after temporary cleanup."""
+    import weighing
+    app.tool_result=None
+    cfg,report=validate(app,data,"preview")
+    masks,_=_masks(report,data)
     try:
-        app._write(mode,Path(temp.name),cfg,masks,audit_record)
-        result=app.result
-        require(len(result["stats"]) == len(app.items) > 0, "切片盘数不一致，整批未交付。")
-        expected={"打印任务.txt","核对记录.json"}
-        for i,stat in enumerate(result["stats"],1):
-            require(stat.get("sliced") and stat.get("paths") and len(stat["files"])==1,
-                    f"第 {i} 盘未通过切片检查，整批上机文件未交付。"+str(stat.get("slice_error","")))
-            file=stat["files"][0]
-            require(file.endswith(".gcode.3mf") and Path(file).name==file and file not in expected,
-                    "切片文件名不一致，整批未交付。")
-            expected.add(file)
-        validate(app,data,mode)
-        folder=Path(result["path"])
-        require({f.name for f in folder.iterdir()} == expected, "切片文件与清单不一致，整批未交付。")
-        app.pending_print=dict(temp=temp,folder=folder,token=secrets.token_hex(16),
-                               hashes={f.name:digest(f) for f in folder.iterdir()},
-                               result=result, mass=app.mass, request=data)
-        app.tool_result=dict(token=app.pending_print["token"],stats=result["stats"])
-    except Exception:
-        temp.cleanup()
-        app.review=None
-        raise
+        stats=weighing.inspect_plates(app,cfg,masks)
+        validate(app,data,"preview")
+        app.mass=weighing.combine(app,[r["mass"] for r in stats])
+        app.tool_result=dict(stats=stats,releaseBlocked=True,releaseReason=slicer.RELEASE_BLOCK)
     finally:
-        app.result=None
-        app.mass=old_mass
+        clear(app)
 
 
 def release(app,data):
-    import storage
-    require(not storage.internal(app,Path(app.pref["out"])), "请在任务工作区之外选择导出目录。")
-    from engine import save
-    p=app.pending_print
-    require(p and data.get("token")==p["token"] and data.get("confirmed") is True,
-            "切片核对已失效，请重新检查。")
-    validate(app,p["request"],"print")
-    folder=p["folder"]
-    root=Path(app.pref["out"])
-    dest=root/folder.name
-    require(not dest.exists(),"目标目录已存在，请重新导出。")
-    root.mkdir(parents=True,exist_ok=True)
-    # Copy only reviewed files, verify the copies, then publish the whole batch
-    # in one rename on the destination volume.
-    with tempfile.TemporaryDirectory(prefix=".PBS-",dir=root) as tmp:
-        ready=Path(tmp)/"verified"
-        ready.mkdir()
-        for name,expected in p["hashes"].items():
-            target=ready/name
-            shutil.copyfile(folder/name,target)
-            require(digest(target)==expected,"临时文件已改变，整批未交付。")
-        record=ready/"核对记录.json"
-        meta=json.loads(record.read_text("utf8"))
-        meta["safety"]["pathReviewConfirmed"]=True
-        save(record,meta)
-        ready.rename(dest)
-    app.result=dict(p["result"],path=str(dest))
-    app.mass=p["mass"]
-    app.p["lastOutput"]=str(dest)
+    """Retired endpoint. No mode, profile, token or confirmation enables publishing."""
     clear(app)
+    app.tool_result=None
+    raise ValueError(slicer.RELEASE_BLOCK)

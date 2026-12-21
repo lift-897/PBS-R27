@@ -11,15 +11,19 @@ function Assert-PbsRejected([scriptblock]$Check, [string]$Message) {
     throw "Expected failure: $Message"
 }
 
+$pinnedHash = 'a'*64
 $feed = @(
     @{published_at='2026-01-04';tag_name='v0.8.1-beta.1'}
     @{published_at='2026-01-03';tag_name='v0.7.3';draft=$true}
     @{published_at='2026-01-01';tag_name=$pinnedTag}
     @{published_at='2026-01-02';tag_name='v0.7.2-beta.3';assets=@(@{name=$package;state='uploaded';digest=('sha256:'+'1'*64)})}
 )
-if ((Select-PbsRelease $feed).tag -ne 'v0.7.2-beta.3') { throw 'Unexpected release' }
-$pin = @{published_at='2026-01-01';tag_name=$pinnedTag;assets=@(@{name=$package;state='uploaded';digest="sha256:$pinnedHash"})}
+Assert-PbsRejected {Select-PbsRelease $feed} 'immutable'
+$pin = @{published_at='2026-01-01';immutable=$true;tag_name=$pinnedTag;assets=@(@{name=$package;state='uploaded';digest="sha256:$pinnedHash"})}
 if ((Select-PbsRelease $pin).hash -ne $pinnedHash) { throw 'Unexpected pin' }
+$pin.immutable = $false
+Assert-PbsRejected {Select-PbsRelease $pin} 'immutable'
+$pin.immutable = $true
 $pin.assets[0].digest = 'sha256:'+'0'*64
 Assert-PbsRejected { Select-PbsRelease $pin } 'disagrees'
 

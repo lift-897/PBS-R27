@@ -46,8 +46,8 @@ def check(tmp):
         net=a.mass['net']
         assert 0<net<=a.mass['total']+.01 and len(a.mass['rows'])==3,a.mass
         print('net',net,'total',a.mass['total'],'support',a.mass['support'])
-        run(a,'export',mode='print')
-        assert a.mass['net']==net and a.result['stats'][0]['mass']['net']==net
+        run(a,'previewPrint')
+        assert a.mass['net']==net and a.tool_result['stats'][0]['mass']['net']==net and not a.tool_result['stats'][0]['files']
     assert original==checksum(profile)
     print('PASS materials, persistence, task isolation, preview, optional slice, exports')
 

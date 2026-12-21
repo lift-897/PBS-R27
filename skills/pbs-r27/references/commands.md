@@ -14,7 +14,14 @@
 
 - `catalog` 列出当前设备代号。`catalog --device a1-mini --diameter 0.4` 查询机型、喷嘴、直径、可达区、禁区、可用材料及本机可用级别。未指定直径的新任务默认为 0.4 mm，支持 0.2、0.4、0.6、0.8 mm。
 - 单工具使用 `a1-mini a1 a2l p1p p1s p2s p3c x1 x1-carbon x1e h2s h3c`。双工具选择 `h2d-left h2d-right h2d-pro-left h2d-pro-right h2c-left h2c-right x2d-main x2d-aux`，不要替用户猜测左右或主辅。
-- `level` 为 `geometry` 时只做几何排盘及 STL。`project` 支持可编辑 3MF。`slice` 在桌面程序通过安全检查后可人工切片。AI 仅可交付可编辑工程或 STL。自定义材料只能从当前组合返回的 `options` 中用原名选择，切换设备、工具或直径后重新核对。
+- `level` 为 `geometry` 时只做几何排盘及 STL。`project` 支持可编辑 3MF。当前版本 `releaseBlocked:true`，暂停上机文件交付。自定义材料只能从当前组合返回的 `options` 中用原名选择，切换设备、工具或直径后重新核对。
+
+## 严格官方参数
+
+- 新建任务默认启用。续办不传时沿用原值，旧任务未记录模式时沿用兼容模式。用 `show 编号` 查看 `strict_official`。若客户端没有该字段，先核对引擎和技能版本，不要宣称严格模式已生效。
+- `run --job 编号 --strict-official on --to plan` 开启并重新排盘。MCP 对应 `{"job":"123456abcdef","revision":"456789abcdef","strict_official":true,"to":"plan"}`。只在用户明确批准时用 `--strict-official off` 或 `strict_official:false` 关闭。关闭已有严格任务时，CLI 也须带 `--revision 最新版本号`。更改模式后重新核对排盘及输出。
+- `catalog --device h2s --strict-official on` 按严格规则筛选材料。MCP 同样传 `device` 和布尔值 `strict_official`。查询不会改变任务。核验范围含已校验的内置参考模板和系统预设。允许明确的填充、支撑和几何选择，保留风险提示，禁止 PBS 经验参数、耗材兼容补值和自定义模板。严格模式不代替实机复核。
+- 遇到拦截时查 `issues`，说明待核验项。可由用户决定恢复内置模板或默认耗材，再次排盘。仅在用户要求时导出 STL，不自动转用兼容模式。
 
 ## 从用户目标选择命令
 
@@ -22,10 +29,34 @@
 - `run --job 编号 --to inspect` 分析选中款。默认 `--to plan` 会进一步排盘并做安全检查。一次可组合多个参数。明确要求导出时用 `--to project` 生成可编辑工程，或 `--to stl` 生成纯几何。加 `--out '绝对目录'` 在该位置下新建结果文件夹，不覆盖之前的结果。output 单件时指向文件，多文件时指向目录。文件参数务必分别传入，勿拼接可执行字符串。
 - `show 编号` 查当前摘要。`show 编号 parts|holes|roots|plates|risks|issues|mass|settings` 读指定数据，列表默认 8 条，用 `--limit 4 --offset 8` 分页。大清单优先用 `parts --filter pending|selected|failed` 或 `risks --filter flagged`，行号从 1 起。孔计数按款的特征汇总，不乘副本数。STL 没有可编辑的 STEP 孔特征，0 不保证无孔。
 - `materials --device h2d-left` 查可选料。`run --job 编号 --material 'Bambu PETG HF'` 切换，`--material default` 还原。换机型、喷嘴或直径会恢复对应模板耗材。另有 `--infill 30 --support tree --gap 20 --nest on`。不指定则保留原设置。支撑可选 inherit、tree、normal、off。间距为 10–45 mm。
-- `--mass quick` 只估算净重。`--mass sliced` 需 slice 级别及本机已核对的 Bambu Studio，临时切片后报告净重、支撑和总耗材，不保留上机文件。重量单位为克。
+- `--mass quick` 只估算净重。`--mass sliced` 需通过临时切片前检查及本机已核对的 Bambu Studio，临时切片后报告净重、支撑和总耗材，不保留上机文件。重量单位为克。
 - 只在用户确认原生 CAD 可信后，对选中原生件加 `--trust-sw`。需装配数量时先用 `show 编号 roots` 核对主装配，再用 `run --job 编号 --trust-sw --assembly 1 --to inspect`。这会调用本机 SOLIDWORKS，重建清单并重置逐件设置，重新查询行号。
 - `run --job 编号 --recover '2:split'` 分开分析第 2 款多实体，merge 合为一件。只按明确选择使用，执行后重新查询行号。
-- `gui 编号` 只打开该 AI 任务。窗口重新载入设置和模型，需要再次排盘。不要与命令同时编辑同一任务。若人工保存后状态过期，关闭窗口再执行 `run --job 编号 --to list` 更新索引。镂空、精细旋转、内腔屏蔽和上机复核留给窗口。
+- `gui 编号` 只打开该 AI 任务。窗口重新载入设置和模型，需要再次排盘。不要与命令同时编辑同一任务。若人工保存后状态过期，关闭窗口再执行 `run --job 编号 --to list` 更新索引。镂空和精细旋转留给窗口。
+
+## 离线路径复核
+
+- 仅在用户明确要求时，对当前版本已排盘的任务调用 `pbs_path_review`，传 `{"job":"123456abcdef","revision":"456789abcdef","background":true}`。返回 `operation` 时用 `pbs_query` 查询。PowerShell 等效命令为 `& $pbs path-review $job --revision $revision`。
+- 需要可复核的机型、模板和本机 Bambu Studio。软件核对原排盘、网格与参数后进行临时离线切片，只返回报告，不写回任务、不接受人工勾选项、不输出上机文件。若 `status=needs_input`，说明 `reason`，先处理问题再请求复核。旧版任务需先用本版重新排盘。
+- `status=reviewed` 仅表示已完成技术筛查。逐盘查看首层净距 `first_layer_gap_mm`、最近零件 `closest_parts` 和警告。空驶 `travel.candidates` 是可能接触的路径段数，可能含正常擦拭或回抽，不等于碰撞次数。`descending` 和 `retracting` 可能重叠，`examples` 每盘最多列两段。报告 `unassessed` 未评估段数。即使候选为零也无法排除完整喷头、风罩、启停清料、翘曲或零件移位的风险。
+
+## 单件静力初筛
+
+1. 在当前版本完成排盘。查询 `plates` 核对行号和副本，使用最新 `revision`。会读取排盘后的单件网格，不修改模型和任务。确认载荷方向用的是排盘坐标轴。
+2. 调用 `pbs_statics`，传 `job`、`revision`、`row`、`copy`。默认 `mode:"preview"`，`detail` 可选 `regular` 或 `dense`。检查返回的 `available` 端面和 `meshId`。
+3. 保留前述参数，另传 `mode:"solve"`、`mesh_id`（预览的 `meshId`）、不同的 `fixed` 固定面和 `load` 载荷面、三轴总力数组 `force`（N）、弹性模量 `e`（MPa）和泊松比 `nu`。这些条件由用户提供，勿从耗材名称臆测。耗时操作用 `pbs_query` 查询 `operation`。
+
+等效 PowerShell 示例仅用于数值演示，先用实际任务值设置 `$job` 和 `$revision`，并确认两端面可选。
+
+```powershell
+$piece = @('statics', $job, '--revision', $revision, '--row', '1', '--copy', '1')
+$preview = & $pbs @piece | ConvertFrom-Json
+if ($preview.ok -and '-X' -in $preview.available -and '+X' -in $preview.available) {
+    & $pbs @piece --mode solve --mesh-id $preview.meshId --fixed=-X --load=+X --force 0 0 -1 --e 2000 --nu 0.3
+}
+```
+
+报告 `stress` 峰值等效应力（MPa）、`travel` 最大位移（mm）及两档网格相对变化 `change`。`delta` 表示网格与几何体积的相对偏差。可对比镂空时 `baseline` 给出镂空前数值，`removed` 为去除体积比例。若有 `baselineIssue`，说明无法直接对比。所有比例以 1 为 100%。仅按均匀实心、线弹性模型估算，不计填充、层间破坏、接触和实际连接。不得宣称承载合格或给出安全载重保证。
 
 ## 逐件操作
 
@@ -34,5 +65,5 @@
 - `--select '1,3'` 只选两款。`--include '4,5' --exclude '2'` 在当前选择上增减。对待定和失败款须先告知用户，确认只需要已选款后可用 `--selected-only`。已选失败件仍需逐件处理。
 - `--part '1:qty=2,infill=35,support=tree,down=-Z'` 仅指定要改的字段。down 是朝下的外表面，取 X、-X、Y、-Y、Z、-Z 或 auto，明确设置后重置该款手调副本朝向。不同款重复传 --part。
 - `show 编号 holes --row 1` 后，`--hole '1:H001:3.4'` 把孔径改为 3.4 mm。`--hole '1:H001:+0.4'` 表示相对原设计直径补偿 0.4 mm，亦可 +0.3 或 +0.5。`reset` 恢复原孔。圆角孔须按用户选择追加 `:keep` 或 `:remove`。改孔作用于本款所有副本。不得自行判断螺纹、轴承、过盈及预孔的目标直径。
-- `show 编号 risks` 查选项。用户确认后可加 `--guard '1:brim'` 或以逗号分隔该款 proposals 中的 key。只影响本次排盘。要带入工程，与 `--to project` 同次执行。新排盘与 GUI 会重置。
+- `show 编号 risks` 查风险。仅在兼容模式且用户确认后可加 `--guard '1:brim'` 或以逗号分隔该款 proposals 中的 key。只影响本次排盘。要带入工程，与 `--to project` 同次执行。新排盘与 GUI 会重置。
 - `preset` 是预设核验结果，`blocks` 是上机前几何等限制数。查 issues 了解原因，`project` 成功不表示可以上机。安全限制不可通过伪造参数解除。

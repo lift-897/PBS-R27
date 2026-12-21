@@ -14,21 +14,22 @@ function provenance(f){
 }
 function guardDialog(first,only){
  const risks=state.plates?.risks;if(!risks)return;
+ const strict=strictOfficial();
  const rank={high:0,medium:1,low:2};
  const pp=job.parts.filter(p=>risks[p.id]&&(!only||p.id===only)).sort((a,b)=>rank[risks[a.id].level]-rank[risks[b.id].level]);
  const rows=pp.map(p=>{
   const r=risks[p.id];
   return '<li><div class="row"><b>'+esc(p.name)+' × '+p.qty+'</b><span class="level right '+esc(r.level)+'">'+esc(riskLabels[r.level])+'</span></div>'+
    '<small>'+esc(r.reasons.join(' · '))+'</small>'+
-   r.proposals.map(f=>'<label class="choiceLine"><input type="checkbox" data-guard="'+esc(p.id)+'" value="'+esc(f.key)+'" '+(r.selected.includes(f.key)?'checked':'')+'>'+provenance(f)+'</label>').join('')+
+   (strict?'':r.proposals.map(f=>'<label class="choiceLine"><input type="checkbox" data-guard="'+esc(p.id)+'" value="'+esc(f.key)+'" '+(r.selected.includes(f.key)?'checked':'')+'>'+provenance(f)+'</label>').join(''))+
    '<details><summary>人工复核</summary>'+esc(r.tips.join(' '))+'</details></li>'
  }).join('');
- const o=job.settings,adjustable=pp.some(p=>risks[p.id].proposals.length);
+ const o=job.settings,adjustable=!strict&&pp.some(p=>risks[p.id].proposals.length);
  modal('防炒面检查 · '+o.machine+' '+toolLabel(o)+' Ø'+jobDiameter()+' mm',
   '<p>已排 '+state.plates.trays.length+' 盘 · '+(only?'当前款':pp.length+' 款')+(state.plates.nested?' · 套排 '+state.plates.nested+' 件':'')+'</p>'+
   (state.plates.orientationWarnings?.length?note(state.plates.orientationWarnings.join(' ')):'')+
-  '<ul class="guardList guard06">'+rows+'</ul>'+note('新建议默认关闭。按勾选的参数应用于同款全部副本。重排或旋转将重置，风险仍需复核。全局工艺和擦料塔保持原设置。',false),
-  adjustable?'应用勾选项':'沿用原参数，继续',()=>{
+  '<ul class="guardList guard06">'+rows+'</ul>'+note(strict?'严格官方参数 · 仅提示风险。PBS 不调整速度、Brim 或支撑，耗材缺项不使用兼容补值。请核对实际贴床和悬垂。':'新建议默认关闭。按勾选的参数应用于同款全部副本。重排或旋转将重置，风险仍需复核。全局工艺和擦料塔保持原设置。',false),
+  adjustable?'应用勾选项':strict?'已查看，继续':'沿用原参数，继续',()=>{
    if(!adjustable)return;
    const fields=Object.fromEntries(Object.entries(risks).map(([k,v])=>[k,only&&k!==only?v.selected:[]]));
    for(const c of document.querySelectorAll('[data-guard]:checked'))fields[c.dataset.guard].push(c.value);
@@ -47,8 +48,9 @@ function rawGeometry(){
 }
 function exportCheck(mode){
  if(locked||!state.plates)return;
+ if(!['project','preview'].includes(mode))return explainRelease();
  const {level,reason}=eligibility(job.settings.machine,jobDiameter());
- if(mode==='print'&&level!=='slice')return modal('暂不支持预切片',note(reason));
+ if(mode==='preview'&&level!=='slice')return modal('暂不支持临时切片',note(reason));
  if(level==='geometry')return rawGeometry();
  run('safety',{mode})
 }
@@ -60,10 +62,10 @@ function sectionCard(z){
   (!z.section.length||!z.outline.length?'<small>剖面不完整，请在可编辑工程中复核。</small>':z.enabled?'<label><input type="checkbox" data-mask="'+esc(z.key)+'"> 仅屏蔽此腔顶支撑</label>':'<small>此款支撑已关闭，无需额外屏蔽。</small>')+'</div></article>'
 }
 function safetyDialog(s,mode){
- const print=mode==='print',t=s.trust,p=s.profile;
+ const preview=mode==='preview',t=s.trust,p=s.profile;
  const device=toolLabel(s);
- const can=print?s.print:s.project,extras=[...t.changes,...t.fields].filter(f=>f.source==='建议');
- const checks=print?[
+ const can=preview?s.preview===true&&s.releaseBlocked===true:s.project,extras=[...t.changes,...t.fields].filter(f=>f.source==='建议');
+ const checks=preview?[
   ['machine','实机为 '+s.machine+' · '+device+' Ø'+jobDiameter()+' mm，喷嘴类型与预设一致'],
   ['material','实际料位、材料和预设一致 · '+p.material],
   ['plate','打印板与预设一致，已检查板面清洁、背面异物和调平'],
@@ -75,28 +77,31 @@ function safetyDialog(s,mode){
  const reasons=[...t.issues,...s.blocks];
  const notices=[...new Set([...s.notes,...warnings()])];
  const meta=[['设备',s.machine+' · '+device+' Ø'+jobDiameter()],['材料',p.material],['打印板',p.bed],['擦料塔',p.tower?'模板开启':'模板关闭']];
- const summary=can?(print?'待核对实机':'工程可编辑'):(s.project?'仅限可编辑工程':'仅限纯几何');
- const body='<div class="gate"><div class="gateLead"><span>'+(print?'01 / 02　切片前核对':'导出前核对')+'　·　'+state.plates.trays.length+' 盘　·　'+s.rows.length+' 件</span><b class="'+(can?'low':'high')+'">'+summary+'</b></div>'+
+ const summary=can?(preview?'仅查风险':'工程可编辑'):(s.project?'仅限可编辑工程':'仅限纯几何');
+ const body='<div class="gate"><div class="gateLead"><span>'+(preview?'临时切片前核对':'导出前核对')+'　·　'+state.plates.trays.length+' 盘　·　'+s.rows.length+' 件　·　'+modeName()+'</span><b class="'+(!can?'high':preview?'medium':'low')+'">'+summary+'</b></div>'+
  '<div class="gateMeta">'+meta.map(([k,v])=>'<div><small>'+k+'</small><b>'+esc(v)+'</b></div>').join('')+'</div>'+
  '<div class="gateColumns"><section class="gateScroll"><h3>参数来源与风险</h3>'+
  '<p>基准 · '+esc(p.name)+'　层高 '+esc(p.layer)+' mm</p>'+
- (reasons.length?'<div class="redBox"><b>上机限制</b>'+reasons.map(m=>'<p>'+esc(m)+'</p>').join('')+'</div>':'<div class="auditOK">✓　模板关键项通过软件核对</div>')+
+ (reasons.length?'<div class="redBox"><b>'+(s.project?'临时切片限制':'导出限制')+'</b>'+reasons.map(m=>'<p>'+esc(m)+'</p>').join('')+'</div>':'<div class="auditOK">✓　模板关键项通过软件核对</div>')+
  (s.zones.length?'<details open><summary>封闭内腔 · '+s.zones.length+' 个</summary>'+note('默认沿用支撑。屏蔽后腔顶可能塌陷，保留时支撑可能无法取出。')+s.zones.map(sectionCard).join('')+'</details>':'')+
  (notices.length?'<details open><summary>人工复核 · '+notices.length+'</summary><ul>'+notices.map(m=>'<li>'+esc(m)+'</li>').join('')+'</ul></details>':'')+
  '<details '+(t.changes.length?'open':'')+'><summary>模板差异 · '+t.changes.length+'</summary>'+(t.changes.map(provenance).join('')||'<small>与内置基准相同</small>')+'</details>'+
  '<details id="protected"><summary>机型、耗材与受保护参数 · '+t.fields.length+'</summary>'+t.fields.map(provenance).join('')+'</details>'+
  '<details id="byPart"><summary>逐件参数 · '+s.rows.length+' 件</summary>'+s.rows.map(r=>'<div class="unit"><b class="'+r.level+'">'+esc(r.label)+'　'+riskLabels[r.level]+'</b><small>贴床 '+num(r.area)+' mm² · 悬垂候选 '+num(r.overhang)+' mm²</small>'+r.fields.map(provenance).join('')+'</div>').join('')+'</details></section>'+
- '<section class="gateCheck"><h3>'+(print?'实机与工艺确认':'工程内容')+'</h3>'+
+ '<section class="gateCheck"><h3>'+(preview?'实机与工艺确认':'工程内容')+'</h3>'+
+ note('本版已停用上机文件导出。离线检查无法排除喷头碰撞。')+
  (can?checks.map(([k,text])=>'<label><input type="checkbox" data-confirm="'+k+'">'+esc(text)+'</label>').join('')+
  '<label><input id="confirmed" type="checkbox"> 已核对数量、孔径、逐件设置及输出范围</label>'+
- (print?'<small>勾选后仅进行临时切片。路径检查通过后还需确认交付。</small>':'<p>包含模型、摆放、工艺与模板配置。须在 Bambu Studio 核对并切片。</p>'):
- note(s.project?'请先处理上机限制，或导出可编辑工程复核。':'模板存在风险。请还原可信基准，或只导出无机器设置的 STL。'))+
+ (preview?'<small>临时调用本机 Bambu Studio，清理切片后只显示报告，不连接打印机。</small>':'<p>包含模型、摆放、工艺与模板配置。须在 Bambu Studio 重新切片，逐层复核挤出与空驶路径。</p>'):
+ note(s.project?'请先处理临时切片限制，或导出可编辑工程复核。':strictOfficial()?'严格模式未通过。请核对内置模板和默认耗材，重新排盘，或仅导出不含工艺的 STL。':'模板存在风险。请还原可信基准，或只导出无机器设置的 STL。'))+
  '<details><summary>在打印机旁核对什么？</summary><small>清洁板面并核对板型，检查调平和耗材干燥。首层不粘时查首层速度，易翘边时查外侧 Brim。大悬垂要检查冷却、降速与支撑。空驶剐蹭要排查 Z 抬升。发生撞件或脱落请暂停检查。</small></details></section></div></div>';
- modal('打印安全 · '+(print?'上机文件':'可编辑工程'),body,can?(print?'临时切片并检查路径':'导出可编辑工程'):'返回复核',()=>{
+ modal('打印安全 · '+(preview?'路径风险检查':'可编辑工程'),body,can?(preview?'临时切片并检查路径':'导出可编辑工程'):'返回复核',()=>{
   if(!can)return;
   const verified=Object.fromEntries([...document.querySelectorAll('[data-confirm]')].map(c=>[c.dataset.confirm,c.checked]));
   if(!$('confirmed').checked||Object.values(verified).includes(false))return false;
-  run('export',{mode,ticket:s.token,checks:verified,confirmed:true,masks:[...document.querySelectorAll('[data-mask]:checked')].map(el=>el.dataset.mask)})
+  const request={ticket:s.token,checks:verified,confirmed:true,masks:[...document.querySelectorAll('[data-mask]:checked')].map(el=>el.dataset.mask)};
+  if(preview)run('previewPrint',request);
+  else run('export',{...request,mode:'project'})
  });
  if(can){
   const ready=()=>{$('yes').disabled=!!document.querySelector('.gateCheck input:not(:checked)')};
@@ -104,27 +109,53 @@ function safetyDialog(s,mode){
   ready()
  }
  const row=$('yes').parentElement;
- row.insertAdjacentHTML('afterbegin',btn('rawSTL','仅导出 STL','flat')+(print&&s.project?btn('toProject','转可编辑工程','soft'):''));
+ row.insertAdjacentHTML('afterbegin',btn('rawSTL','仅导出 STL','flat')+(preview&&s.project?btn('toProject','转可编辑工程','soft'):''));
  bind('rawSTL',rawGeometry);
  bind('toProject',()=>safetyDialog(s,'project'))
 }
+// This dialog is a read-only report. The backend disposes its temporary
+// slice before it returns. No control can publish a machine file.
+function reviewGuidance(){
+ return '<div class="reviewGuide"><h3>在 Bambu Studio 中重新复核</h3>'+
+  '<p>打开可编辑工程，按实机、喷嘴、耗材和打印板重新切片。逐层显示空驶轨迹，检查喷头跨件、下降、支撑、Brim 与套排内外圈的净空。</p>'+
+  '<small>离线路径无法完整模拟喷头和风罩外形、启停清料动作、翘曲或零件移位。切片设置改变后，旧结果不再适用。无法确认净空时，请调整布局或拆盘，勿直接打印。</small></div>'
+}
+function explainRelease(){
+ modal('上机文件已停用',note(state.releaseReason||'本版无法完整核验喷头防碰撞，已停用上机文件导出。')+
+  '<p>仅导出可编辑 3MF 或纯几何 STL。支持临时切片的设备可在排盘后点「路径风险检查」，本机仅保留检查结果。</p>'+reviewGuidance())
+}
+function pathFailure(reason){
+ modal('离线路径检查未完成',note(reason)+note('本次没有可用的完整报告。上机文件已停用，请排查原因后重试。',false)+reviewGuidance())
+}
+function travelReview(t){
+ if(!t||![t.moves,t.candidates,t.unassessed].every(n=>Number.isSafeInteger(n)&&n>=0))return note('缺少完整的空驶统计，无法判断喷头碰撞风险。');
+ const points=v=>Array.isArray(v)?v.map(x=>Number.isFinite(x)?Number(x.toFixed(3)):'—').join(', '):'—';
+ const examples=Array.isArray(t.examples)?t.examples.slice(0,8):[];
+ const detail=examples.length?'<details'+(examples.length<=2?' open':'')+'><summary>查看路径示例 · '+(examples.length<t.candidates?'仅列前 ':'')+examples.length+' 段</summary><ol class="travelList">'+
+  examples.map(x=>'<li><b>第 '+num(x.layer)+' 层</b>　'+esc(x.label)+' · '+esc(x.role)+
+   (Number.isFinite(x.depositedLayer)?'（第 '+num(x.depositedLayer)+' 层挤出）':'')+
+   '<small>XYZ (mm)　'+points(x.from)+' → '+points(x.to)+'</small></li>').join('')+'</ol></details>':'';
+ return '<div class="travelCheck"><b class="'+(t.candidates?'high':'medium')+'">'+
+  (t.candidates?'可能接触已挤出线条的路径 · '+t.candidates+' 段':t.moves?'已检查范围内未识别到接触候选，仍无法排除碰撞':'没有可复核的线性空驶路径，无法判断碰撞风险')+'</b>'+
+  '<small>线性空驶 '+t.moves+' 段　·　未完整复核 '+t.unassessed+' 段</small>'+
+  (t.candidates?'<small>候选可能含擦拭或回抽动作，数量不代表实机碰撞次数。</small>':'')+
+  (t.summary?'<small>'+esc(t.summary)+'</small>':'')+detail+'</div>'
+}
 function pathDialog(d){
- const plates=d.stats,alerts=plates.flatMap(s=>s.warnings);
- let released=false;
- modal('实际路径复核','<div class="gate finalGate"><div class="gateLead"><span>02 / 02　临时切片　·　'+plates.length+' 盘</span><b class="'+(alerts.length?'medium':'low')+'">'+(alerts.length?'有提醒待复核':'路径检查通过')+'</b></div>'+
- plates.map((s,i)=>{
-  const a=s.paths,segments=a.segments||{};
-  return '<article class="unit"><h3>第 '+(i+1)+' 盘　·　'+s.layers+' 层　·　'+num(s.grams)+' g</h3><p>首层最小路径净距　<b>'+(a.first_layer_gap_mm==null?'单件，无件间距':num(a.first_layer_gap_mm)+' mm')+'</b></p>'+
-  (a.closest_parts?.length?'<small>最近两件　'+a.closest_parts.map(esc).join(' / ')+'</small>':'')+
-  '<small>挤出线段　模型 '+num(segments.model||0)+'　支撑 '+num(segments.support||0)+'　Brim '+num(segments.brim||0)+'</small>'+
-  s.warnings.map(w=>note(w)).join('')+'</article>'
- }).join('')+note('仅核对可解析的挤出路径及文件一致性。无法验证真实粘附力、热变形或喷头空驶时的全部碰撞。文件尚未交付。',false)+
- '<label><input type="checkbox" id="releaseCheck"> 已复核检查结果和提醒，仅导出到本机，不发送打印</label></div>',
- '确认导出上机文件',()=>{
-  if(!$('releaseCheck').checked)return false;
-  released=true;run('releasePrint',{token:d.token,confirmed:true})
- });
- $('yes').disabled=true;
- $('releaseCheck').onchange=e=>$('yes').disabled=!e.target.checked;
- $('dialog').addEventListener('close',()=>{if(!released&&!locked)run('cancelPrint')},{once:true})
+ const plates=d?.stats;
+ if(!d?.releaseBlocked||!Array.isArray(plates)||!plates.length||plates.length!==state.plates?.trays.length||
+    plates.some(s=>!s?.paths||!s.sliced||s.files?.length))return pathFailure('临时切片结果不完整，无法复核全部打印盘。');
+ const body='<div class="gate finalGate"><div class="gateLead"><span>临时切片已清理　·　'+plates.length+' 盘</span><b class="medium">上机文件已停用</b></div>'+
+  note(d.releaseReason||'无法完整复核喷头空驶与机身净空，不交付上机文件。')+
+  plates.map((s,i)=>{
+   const a=s.paths,segments=a.segments||{};
+   return '<article class="unit"><h3>第 '+(i+1)+' 盘　·　'+num(s.layers)+' 层　·　'+num(s.grams)+' g</h3>'+
+    travelReview(a.travel)+
+    '<p>首层最小挤出路径净距　<b>'+(a.first_layer_gap_mm==null?'无可比较间距':num(a.first_layer_gap_mm)+' mm')+'</b></p>'+
+    (a.closest_parts?.length?'<small>最近两件　'+a.closest_parts.map(esc).join(' / ')+'</small>':'')+
+    '<small>挤出线段　模型 '+num(segments.model??0)+'　支撑 '+num(segments.support??0)+'　Brim '+num(segments.brim??0)+'</small>'+
+    (s.warnings||[]).filter(m=>m!==a.travel?.summary&&m!==d.releaseReason).map(m=>note(m)).join('')+'</article>'
+  }).join('')+reviewGuidance()+'</div>';
+ modal('离线路径风险报告',body,'关闭报告',()=>{});
+ $('cancel').hidden=true
 }

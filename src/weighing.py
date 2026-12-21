@@ -70,11 +70,8 @@ def combine(app,plates):
     return dict(mode='sliced',rows=rows,plates=plates,warnings=warnings,**usage)
 
 
-def slice_report(app):
-    import safety
-    approved,trust=safety.audit(app)
-    if not trust['print']:
-        raise ValueError(safety.restriction(trust))
+def inspect_plates(app,approved,masks):
+    """The slicer owns its private workspace; only verified metrics come back."""
     if not app.items:
         raise ValueError('请先自动排盘。')
     studio=app.pref.get('studio') or ''
@@ -83,16 +80,44 @@ def slice_report(app):
     opt=app.p['settings']
     machine=opt['machine']
     template=app.template(machine)
-    cfg=slicer.read_template(template)
     reports=[]
-    with tempfile.TemporaryDirectory(prefix='pbs-mass-') as tmp:
-        folder=Path(tmp)
-        for n,items in enumerate(app.items,1):
-            def notify(text):
-                app.progress(f'重量复核 · 第 {n} / {len(app.items)} 盘 · '+text)
-            settings=dict(opt,studio=studio,_approved=approved,mode='print',slice=True,prefix=f'weight_{n}')
-            stat=slicer.export(template,machine,opt['nozzle'],items,settings,folder,notify)
-            if not stat['sliced']:
-                raise ValueError(f'第 {n} 盘切片复核失败 · '+(stat.get('slice_error') or '请检查模板或排盘'))
-            reports.append(from_file(folder/stat['files'][0],items,cfg,stat))
-    return combine(app,reports)
+    for n,items in enumerate(app.items,1):
+        def notify(text):
+            app.progress(f'切片复核 · 第 {n} / {len(app.items)} 盘 · '+text)
+        settings=dict(opt,studio=studio,_approved=approved,_stock=app.p.get('stock'),_base=app.base_template(machine),mode='preview',slice=False,prefix=f'preview_{n}')
+        review_items=[dict(it,maskZones=masks.get(it['id'],[])) for it in items]
+        stat=slicer.export(template,machine,opt['nozzle'],review_items,settings,None,notify)
+        if (not stat.get('sliced') or stat.get('files') or not stat.get('paths') or
+                not stat.get('mass') or not stat.get('releaseBlocked')):
+            raise ValueError(f'第 {n} 盘临时切片复核失败。'+str(stat.get('slice_error') or '请检查模板或排盘。'))
+        reports.append(stat)
+    return reports
+
+
+def slice_report(app):
+    import safety
+    approved,trust=safety.audit(app)
+    if not trust['preview']:
+        raise ValueError(safety.restriction(trust))
+    reports=inspect_plates(app,approved,{})
+    return combine(app,[r['mass'] for r in reports])
+
+
+def technical_path_review(app):
+    """Read-only path metrics for AI. Never supply operator confirmations or masks."""
+    import safety
+    safety.check_plan(app)
+    report=safety.review(app)
+    try:
+        if not report['preview']:
+            raise ValueError('技术预检不可用。'+' '.join((report['blocks']+report['trust']['issues'])[:3]))
+        def checked():
+            cfg,trust=safety.audit(app)
+            if not trust['preview'] or trust!=report['trust'] or safety.fingerprint(app,cfg)!=report['stamp']:
+                raise ValueError('任务、耗材或模板已变更，请重新排盘。')
+            return cfg
+        reports=inspect_plates(app,checked(),{})
+        checked()
+        return [r['paths'] for r in reports]
+    finally:
+        safety.clear(app)

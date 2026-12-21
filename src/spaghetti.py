@@ -98,7 +98,7 @@ def _profile(template, machine, nozzle):
     return cfg, limits
 
 
-def _review(samples, cfg, machine, nozzle, support, room=None):
+def _review(samples, cfg, machine, nozzle, support, room=None, *, strict_official=False):
     """Merge risk drivers across all copies, not just the first pose."""
     geometry_only = bool(cfg.get('pbs_geometry_only'))
     diameters = cfg.get('nozzle_diameter')
@@ -151,7 +151,7 @@ def _review(samples, cfg, machine, nozzle, support, room=None):
     level, _, n, f = worst
     if len(samples) > 1:
         tips.append(f'检查了 {len(samples)} 件，重点复核第 {n} 件。' +
-                    ('' if geometry_only else '确认后同款全部实例使用相同参数。'))
+                    ('' if geometry_only or strict_official else '确认后同款全部实例使用相同参数。'))
     # Keep the worst report for each cause rather than repeating 300 copies.
     distinct = {}
     for _, key, message in sorted(reasons, key=lambda r:-r[0]):
@@ -169,6 +169,8 @@ def _review(samples, cfg, machine, nozzle, support, room=None):
         if not level:
             reasons = ['当前几何未触发明显风险。']
         tips.append('仅检查几何。无法验证支撑、Brim 和材料，请在 Bambu Studio 中按实际机型核对。')
+    elif strict_official:
+        tips.append('严格官方参数模式仅报告风险。请核对朝向、贴床和支撑，不写入 PBS 防炒面参数。')
     elif requested_brim:
         mode = cfg.get('brim_type','auto_brim')
         prev = _positive(cfg.get('brim_width'), 5)
@@ -183,11 +185,11 @@ def _review(samples, cfg, machine, nozzle, support, room=None):
             options.update(brim_type='outer_only', brim_width=str(width))
             changes.append(f'仅外侧 Brim，宽 {width} mm')
             tips.append('Brim 会增加耗材，切片后检查外沿与支撑间距。')
-    if tall and not geometry_only:
+    if tall and not (geometry_only or strict_official):
         lower_speed('outer_wall_speed')
         lower_speed('inner_wall_speed')
         tips.append('可换用更宽的底面或在 Bambu Studio 手绘加固支撑。')
-    if support_needed and not geometry_only:
+    if support_needed and not (geometry_only or strict_official):
         if support == 'off':
             tips.append('此款已手动关闭支撑，保留设置。请核对悬垂能否桥接或自行开启支撑。')
         else:
@@ -206,16 +208,16 @@ def _review(samples, cfg, machine, nozzle, support, room=None):
             lower_speed('support_interface_speed')
             tips.append('切片后核对支撑落点、悬垂降速和冷却，留意封闭腔内无法取出的支撑。')
     tips.append('核对实际打印板，清洁板面，检查热床调平和耗材干燥情况。')
-    if level and not geometry_only:
+    if level and not (geometry_only or strict_official):
         tips.append('首层若粘附不稳，可在 Bambu Studio 将首层外墙降至 ≤30、填充 ≤60 mm/s。此为整盘设置，不会自动改动。')
     return dict(level=('low','medium','high')[level], reasons=reasons, tips=tips, changes=changes,
                 options=options, enabled=False, area=f['area'], height=f['height'], copy=n,
-                machine=machine, nozzle=nozzle, material=material, geometryOnly=geometry_only,
+                machine=machine, nozzle=nozzle, material=material, geometryOnly=geometry_only, strict_official=strict_official,
                 bed='未核验' if geometry_only else cfg.get('curr_bed_type',''),
                 overhang=f['overhang'], preview=room is None)
 
 
-def preview(part, template, machine, nozzle):
+def preview(part, template, machine, nozzle, *, strict_official=False):
     """First-copy, pre-packing assessment; no overrides are written."""
     cfg, limits = _profile(template, machine, nozzle)
     faces = part.get('faces') or {}
@@ -227,7 +229,7 @@ def preview(part, template, machine, nozzle):
         down = layout._automatic_down(faces, [faces[a]['height'] for a in 'XYZ'], limits)
     else:
         down = layout.opposite(face)
-    r = _review([(1,faces[down])], cfg, machine, nozzle, part.get('support','inherit'))
+    r = _review([(1,faces[down])], cfg, machine, nozzle, part.get('support','inherit'), strict_official=strict_official)
     if any(a % 360 for a in pose.get('rotation',[])[:2]):
         r.update(level='medium', changes=[], options={}, tips=r['tips'] if r['geometryOnly'] else [],
                  reasons=['首件有自定义倾角。上方数据仅对应倾斜前的基准面，请排盘后用实际贴床面复核。'])
@@ -235,7 +237,7 @@ def preview(part, template, machine, nozzle):
     return r
 
 
-def assess(plates, template, machine, nozzle):
+def assess(plates, template, machine, nozzle, *, strict_official=False):
     """Review placed meshes after each successful plan or change of pose."""
     cfg, limits = _profile(template, machine, nozzle)
     groups = defaultdict(list)
@@ -249,12 +251,12 @@ def assess(plates, template, machine, nozzle):
                 # A tilted copy no longer rests on its original principal face.
                 f = layout.faces(item['path'])['-Z']
             groups[pid].append((item.get('copy',1), f))
-            if cfg.get('pbs_geometry_only'):
+            if strict_official or cfg.get('pbs_geometry_only'):
                 margins[pid] = 0
             else:
                 margins[pid] = min(margins.get(pid,8), _room(item, tray, limits, cfg))
             supports[pid] = item.get('support','inherit')
-    risks={pid:_review(group, cfg, machine, nozzle, supports[pid], margins[pid])
+    risks={pid:_review(group, cfg, machine, nozzle, supports[pid], margins[pid], strict_official=strict_official)
            for pid, group in groups.items()}
     for r in risks.values():
         r['proposals']=proposals(r['options'], cfg, nozzle)
@@ -290,6 +292,8 @@ def apply_fields(plates, selections):
     decisions={}
     for pid,r in risks.items():
         chosen=selections.get(pid,[])
+        if chosen and r.get('strict_official'):
+            raise ValueError('严格官方参数模式不允许应用防炒面建议。')
         available={f['key'] for f in r['proposals']}
         if not isinstance(chosen,list) or not all(isinstance(k,str) and k in available for k in chosen):
             raise ValueError('调整选项失效，请重新检查。')
@@ -315,6 +319,7 @@ def apply(plates, guard_ids):
         raise ValueError('请先排盘并复核防炒面建议。')
     risks = plates['risks']
     if not isinstance(guard_ids, list) or not all(isinstance(i,str) and i in risks
+                                                 and not risks[i].get('strict_official')
                                                  and risks[i]['options'] for i in guard_ids):
         raise ValueError('防炒面方案已变化，请重新核对零件。')
     chosen = set(guard_ids)

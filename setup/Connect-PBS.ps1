@@ -6,44 +6,58 @@ param(
     [Parameter(ParameterSetName='Prepare', Mandatory=$true)][switch]$PrepareOnly,
     [Parameter(ParameterSetName='Prepare')][string]$Destination,
     [Parameter(ParameterSetName='Local')][string]$InstallDir,
-    [Parameter(ParameterSetName='Local')][switch]$SetupExisting
+    [Parameter(ParameterSetName='Local')][switch]$SetupExisting,
+    [Parameter(ParameterSetName='Verify',Mandatory=$true)][string]$VerifyArchive,
+    [Parameter(ParameterSetName='Install')][Parameter(ParameterSetName='Prepare')][Parameter(ParameterSetName='Verify')]
+    [ValidatePattern('^[a-fA-F0-9]{64}$')][string]$ExpectedSHA256
 )
 $ErrorActionPreference = 'Stop'
 $localData = [Environment]::GetFolderPath('LocalApplicationData')
 $programs = Join-Path $localData 'Programs\PBS-R27'
 $publisher = 'lift-897/PBS-R27'
 $package = 'PBS_R27_Beta_x64.zip'
-$pinnedTag = 'v0.7.0-beta.1'
-$pinnedHash = '5297cc74b61b87ce28de085f1f15934176b07b53e7c9296f8eca4834af7709b7'
+$pinnedTag = 'v0.7.2-beta.1'
+$pinnedHash = ''
+$lockFile = Join-Path (Split-Path -Parent $PSScriptRoot) 'release-lock.json'
+if (Test-Path -LiteralPath $lockFile -PathType Leaf) {
+    $pin = [IO.File]::ReadAllText($lockFile) | ConvertFrom-Json
+    if ($pin.tag -cne $pinnedTag -or $pin.asset -cne $package -or $pin.sha256 -notmatch '^[a-fA-F0-9]{64}$') {
+        throw 'STOP: release-lock.json is invalid or does not match the installer version.'
+    }
+    $pinnedHash = $pin.sha256
+}
+if ($ExpectedSHA256) {
+    if ($pinnedHash -and $pinnedHash -ne $ExpectedSHA256) { throw 'STOP: independent SHA-256 disagrees with release-lock.json.' }
+    $pinnedHash = $ExpectedSHA256
+}
 $http = @{ UseBasicParsing=$true; Headers=@{'User-Agent'='PBS-R27-agent-setup'} }
 $ProgressPreference = 'SilentlyContinue'
 
 function Get-PbsRelease {
-    # The GitHub "latest" shortcut omits prereleases. Choose a published 0.7 build.
-    $uri = "https://api.github.com/repos/$publisher/releases?per_page=30"
+    # Do not follow a new tag unless the reviewed pin changes too.
+    if (!$pinnedHash) { throw 'Get release-lock.json from the same checkout or provide an independently verified -ExpectedSHA256.' }
+    $uri = "https://api.github.com/repos/$publisher/releases/tags/$pinnedTag"
     try {
         $releases = Invoke-RestMethod -Uri $uri @http -TimeoutSec 20
     } catch {
-        Write-Warning "Release discovery unavailable. Using the repository pin $pinnedTag."
-        return @{tag=$pinnedTag; hash=$pinnedHash; source='pinned'}
+        throw 'Cannot verify the GitHub release lock. Retry when metadata is available. Nothing will be installed.'
     }
     return Select-PbsRelease $releases
 }
 
 function Select-PbsRelease($Releases) {
     $release = $Releases | Where-Object {
-        !$_.draft -and $_.published_at -and $_.tag_name -cmatch '^v0\.7\.\d+(?:-beta\.\d+)?$'
+        !$_.draft -and $_.published_at -and $_.tag_name -ceq $pinnedTag
     } | Sort-Object published_at -Descending | Select-Object -First 1
-    if (!$release) { throw 'No compatible published 0.7 release found.' }
+    if (!$release -or $release.immutable -isnot [bool] -or !$release.immutable) {
+        throw 'STOP: expected a published, immutable release matching the pinned tag.'
+    }
     $asset = @($release.assets | Where-Object { $_.name -ceq $package -and $_.state -eq 'uploaded' })
     if ($asset.Count -ne 1) { throw 'Missing or ambiguous Windows asset.' }
     $hash = [string]$asset[0].digest -replace '^sha256:', ''
-    if ($release.tag_name -ceq $pinnedTag) {
-        if ($hash -and $hash -ne $pinnedHash) { throw 'Release digest disagrees with the repository pin.' }
-        $hash = $pinnedHash
-    }
+    if (!$pinnedHash -or $hash -ne $pinnedHash) { throw 'STOP: release digest disagrees with the repository pin.' }
     if ($hash -notmatch '^[a-f0-9]{64}$') { throw 'Missing release SHA-256.' }
-    return @{tag=$release.tag_name; hash=$hash; source='github'}
+    return @{tag=$release.tag_name; hash=$hash; source='github'; immutable=$true}
 }
 
 function Assert-PbsManifest([string]$Path, [string]$Hash) {
@@ -131,6 +145,12 @@ if ($env:OS -ne 'Windows_NT' -or [Environment]::OSVersion.Version.Major -lt 10 -
     ($env:PROCESSOR_ARCHITEW6432 -ne 'AMD64' -and $env:PROCESSOR_ARCHITECTURE -ne 'AMD64')) {
     throw 'Use Windows 10/11 x64 on the computer that will run PBS.'
 }
+if ($VerifyArchive) {
+    $release = Get-PbsRelease
+    Assert-PbsArchive $VerifyArchive $release.hash
+    [ordered]@{verified=$true;release=$release;extracted=$false;executed=$false} | ConvertTo-Json -Compress
+    return
+}
 $probe = Join-Path $PSScriptRoot 'agent_probe.py'
 if (!$PrepareOnly -and !(Test-Path -LiteralPath $probe -PathType Leaf)) {
     throw 'Keep setup/agent_probe.py beside this script from the same checkout.'
@@ -138,6 +158,9 @@ if (!$PrepareOnly -and !(Test-Path -LiteralPath $probe -PathType Leaf)) {
 $release = $null
 $setup = $null
 if (!$PrepareOnly) { $InstallDir = Find-PbsInstallation }
+if ($InstallDir -and $ExpectedSHA256) {
+    throw 'A ZIP hash cannot authenticate a previously extracted folder. Use -VerifyArchive or -PrepareOnly with a fresh directory.'
+}
 if (!$InstallDir) {
     if (!$Install -and !$PrepareOnly) { throw 'No local PBS found. Provide -InstallDir or use -Install to set up PBS.' }
     $release = Get-PbsRelease
@@ -177,6 +200,7 @@ if (!$response) { throw 'No probe result. Check the bundled runtime and VC++ x64
 $test = $response | ConvertFrom-Json
 $output = [ordered]@{
     ok=($code -eq 0 -and $test.ok); version=$build; root=$root; release=$release; setup=$setup
+    archiveVerified=[bool]$release; publisherSignature=$false
     test=$test; skill=$skill; cli=(Join-Path $skill 'scripts\pbs.ps1')
     mcpServers=@{'pbs-r27'=@{command=$python; args=@('-I','-B','-X','utf8',$server)}}
 }

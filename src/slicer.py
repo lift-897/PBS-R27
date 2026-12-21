@@ -31,6 +31,8 @@ SET = 'Metadata/project_settings.config'
 META = 'Metadata/model_settings.config'
 SLICE = 'Metadata/slice_info.config'
 CODE = 'Metadata/plate_1.gcode'
+RELEASE_BLOCK = ('本版无法完整核验喷头防碰撞，已停用上机文件导出。'
+                 '只能临时切片复核，请在 Bambu Studio 中核对可编辑工程并重新切片。')
 SEQ = 'Metadata/filament_sequence.json'
 MAIN = '3D/3dmodel.model'
 I3 = '1 0 0 0 1 0 0 0 1'
@@ -559,48 +561,23 @@ def _editable(raw,target,cfg,records,images):
             pro.writestr(n,data)
     with zipfile.ZipFile(target) as z:
         _check(z.testzip() is None,'工程压缩包不完整')
+        _check(not any('.gcode' in name.lower() for name in z.namelist()),'可编辑工程不允许包含切片路径。')
         _settings_check(z,cfg,records)
         _check(sum(z.read(p).count(b'paint_supports="8"') for p in z.namelist() if p.startswith('3D/Objects/'))==
                sum(r['blocks'] for r in records),'封闭内腔屏蔽信息丢失')
 
 
-def _print_file(source,target,cfg,sl,stats):
-    meta=ET.Element('config')
-    plate=ET.fromstring(source.read(META)).find('plate')
-    for t in list(plate):
-        if t.tag!='metadata':
-            plate.remove(t)
-    if 'pattern_bbox_file' not in _props(plate):
-        _meta(plate,pattern_bbox_file='Metadata/plate_1.json')
-    meta.append(plate)
-    with zipfile.ZipFile(target,'w',compression=zipfile.ZIP_DEFLATED,compresslevel=5) as dst:
-        for n in ('[Content_Types].xml','_rels/.rels',*['Metadata/'+v for v in IMAGES],
-                  CODE,CODE+'.md5','Metadata/_rels/model_settings.config.rels',
-                  SEQ,'Metadata/cut_information.xml'):
-            dst.writestr(n,source.read(n))
-        bbox=json.loads(source.read('Metadata/plate_1.json'))
-        if not 0<=float(bbox.get('first_layer_time',0))<=stats['seconds']:
-            bbox['first_layer_time']=0.0
-        dst.writestr('Metadata/plate_1.json',json.dumps(bbox,ensure_ascii=False,separators=(',',':')))
-        dst.writestr(SET,json.dumps(cfg,ensure_ascii=False,indent=4))
-        dst.writestr(SLICE,_dump(sl))
-        dst.writestr(META,_dump(meta))
-        dst.writestr(MAIN,_main_header(cfg)+'<resources/>\n<build/>\n</model>\n')
-    with zipfile.ZipFile(target) as check:
-        _check(check.testzip() is None and check.read(CODE)==source.read(CODE),'切片封装校验失败')
-        _check(json.loads(check.read(SET))==cfg,'模板参数保护校验失败')
-
-
 def export(template:Path, machine:str, nozzle:int, items:list, settings:dict, out:Path, progress=print):
-    """Write a single plate into out. Never transfers data to a printer.
+    """Export an editable project, or inspect a temporary Studio slice in place.
 
-    A print-only request must never deliver an editable file as a fallback.
-    settings['studio'] is a trusted local path, not an archive member.
+    A preview never writes into the caller's output directory. Its only return
+    values are statistics. No G-code archive is packaged or retained.
     """
-    mode=settings.get('mode','both' if settings.get('slice',False) else 'project')
-    _check(mode in ('project','print','both'),'不支持的导出格式')
-    out=Path(out)
-    out.mkdir(parents=True,exist_ok=True)
+    mode=settings.get('mode','project')
+    _check(mode in ('project','preview') and not settings.get('slice'), RELEASE_BLOCK+' 仅可导出可编辑工程。')
+    if mode=='project':
+        out=Path(out)
+        out.mkdir(parents=True,exist_ok=True)
     nozzle=int(nozzle)
     # Pin the exact reviewed configuration through model generation and slicing.
     base=read_template(template)
@@ -609,6 +586,20 @@ def export(template:Path, machine:str, nozzle:int, items:list, settings:dict, ou
     import catalog_profiles
     diameter=settings.get('diameter',.4)
     machines.validate(machine,nozzle,diameter)
+    # Keep the low-level writer safe for offline callers and weight estimates
+    # even if a reviewed job or a copied tray retained earlier suggestions.
+    strict=settings.get('strict_official',False)
+    _check(type(strict) is bool,'严格官方参数模式须为布尔值。')
+    if strict:
+        _check(not any(it.get('guard') for it in items),
+               '严格官方参数模式不允许防炒面参数，请重新排盘。')
+    if (strict or mode=='preview') and catalog_profiles.legacy(machine,diameter):
+        import trustcheck
+        reviewed=trustcheck.audit(base,machine,nozzle,settings.get('studio'),
+                                  stock=settings.get('_stock'),base=settings.get('_base'),
+                                  strict_official=strict)
+        _check(reviewed['project' if mode=='project' else 'print'],
+               ('严格官方参数核验失败。' if strict else '临时切片预设核验失败。')+' '.join(reviewed['issues'][:3]))
     cfg=_configure(base,machine,nozzle)
     _check(float(cfg['nozzle_diameter'][nozzle-1])==diameter,'喷嘴直径与所选工艺不匹配。')
     if not catalog_profiles.legacy(machine,diameter):
@@ -616,13 +607,16 @@ def export(template:Path, machine:str, nozzle:int, items:list, settings:dict, ou
         review=catalog_profiles.audit(settings.get('studio'),machine,nozzle,diameter,base)
         _check(review['project'],'机型或预设未通过复核。')
     stem=_name(settings.get('prefix') or f'Plate_{machine}_N{nozzle}')
-    base=stem
-    counter=1
-    while any((out/(stem+ext)).exists() for ext in ('.3mf','.gcode.3mf')):
-        counter+=1
-        stem=f'{base}_{counter:02d}'
+    if mode=='project':
+        _check(not stem.lower().endswith('.gcode'), '可编辑工程不能使用上机文件扩展名。')
+        original=stem
+        counter=1
+        while (out/(stem+'.3mf')).exists():
+            counter+=1
+            stem=f'{original}_{counter:02d}'
     result=dict(files=[],warnings=[],grams=0.,seconds=0,layers=0,sliced=False)
     warnings=result['warnings']
+    result.update(releaseBlocked=True, releaseReason=RELEASE_BLOCK)
     result['prime_tower']=cfg.get('enable_prime_tower')=='1'
     result['profile_sha256']=hashlib.sha256(Path(template).read_bytes()).hexdigest()
     progress(f'{machine} · 喷嘴 {nozzle} · 正在写入 {len(items)} 个零件及逐件工艺')
@@ -630,35 +624,22 @@ def export(template:Path, machine:str, nozzle:int, items:list, settings:dict, ou
         job=Path(tmp)
         raw,records=_model_files(job,cfg,machine,nozzle,items,settings.get('pattern','inherit'),stem,warnings)
         project=job/'editable.3mf'
-        printing=job/'ready.gcode.3mf'
-        images={}
-        if mode!='project':
-            try:
-                studio=Path(settings.get('studio') or '')
-                _check(studio.is_file() and studio.name.lower()=='bambu-studio.exe','未找到本机 Bambu Studio')
-                progress(f'Bambu Studio 正在切片 {stem}')
-                info=_run_cli(job,cfg,studio.resolve())
-                progress('核对喷嘴、料位、逐件填充、支撑和擦料塔参数')
-                with zipfile.ZipFile(job/'sliced.3mf') as z:
-                    sl,stats=_validate_slice(z,cfg,records,machine,nozzle,info)
-                    _print_file(z,printing,cfg,sl,stats)
-                    images={'Metadata/'+n:z.read('Metadata/'+n) for n in IMAGES}
-                result.update(stats,sliced=True)
-                warnings.extend(stats['paths']['warnings'])
-            except Exception as exc:
-                result['slice_error']=str(exc) or type(exc).__name__
-                warnings.append(('未输出本盘上机文件。' if mode=='print' else '本盘仅导出可编辑工程。')+result['slice_error'])
-        if mode!='print':
-            if not images:
-                images=_thumbnails(records,machine,cfg)
-            _editable(raw,project,cfg,records,images)
-        for p,suffix in [(project,'.3mf'),(printing,'.gcode.3mf')]:
-            if p==project and mode=='print':
-                continue
-            if p==printing and not result['sliced']:
-                continue
-            target=out/(stem+suffix)
-            with p.open('rb') as src,target.open('xb') as sink:
+        if mode=='preview':
+            studio=Path(settings.get('studio') or '')
+            _check(studio.is_file() and studio.name.lower()=='bambu-studio.exe','未找到本机 Bambu Studio')
+            progress(f'Bambu Studio 正在临时切片 {stem}')
+            info=_run_cli(job,cfg,studio.resolve())
+            progress('核对喷嘴、料位、逐件填充、支撑和擦料塔参数')
+            with zipfile.ZipFile(job/'sliced.3mf') as z:
+                _,stats=_validate_slice(z,cfg,records,machine,nozzle,info)
+            import weighing
+            result.update(stats,sliced=True)
+            result["mass"]=weighing.from_file(job/'sliced.3mf',items,cfg,result)
+            warnings.extend(stats['paths']['warnings'])
+        else:
+            _editable(raw,project,cfg,records,_thumbnails(records,machine,cfg))
+            target=out/(stem+'.3mf')
+            with project.open('rb') as src,target.open('xb') as sink:
                 shutil.copyfileobj(src,sink)
             result['files'].append(target.name)
     progress('单盘文件校验完成')

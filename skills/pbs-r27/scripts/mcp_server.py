@@ -17,7 +17,7 @@ import sys
 VERSION = "2026-07-28"
 LEGACY = ("2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05")
 PREFIX = "io.modelcontextprotocol/"
-INFO = {"name":"pbs-r27", "version":"0.7.1"}
+INFO = {"name":"pbs-r27", "version":"0.7.2"}
 CAPABILITIES = {"tools":{"listChanged":False}}
 SCRIPT = Path(__file__).with_name("pbs.py")
 MAX_LINE = 131072
@@ -42,26 +42,36 @@ def tool(name, description, args, required=()):
 
 TOOLS = [
     tool("pbs_catalog", "PBS 设备列表。给 device 和 diameter 可查可达区、禁区、耗材及输出能力。",
-         dict(device=DEVICE,diameter=DIA)),
+         dict(device=DEVICE,diameter=DIA,strict_official=dict(FLAG,description="按任务模式查询可用耗材，须传 device。"))),
     tool("pbs_run", "处理授权目录的模型。选 path、sample=true 或 job+revision。默认排盘。"
          "仅明确要求时导出 project/STL、改孔、选件或接受建议，信任 CAD 后才传 trust_sw。"
-         "耗时操作返回 operation，用 pbs_query 查询；不发打印。",
+         "耗时操作返回 operation，用 pbs_query 查询。本版暂停上机文件，仅可交付可编辑工程和 STL。",
          dict(path=TEXT, sample=FLAG, job=TOKEN, revision=TOKEN,
               to=choice("list inspect plan project stl"), device=DEVICE, diameter=DIA, material=TEXT,
               infill=dict(type="integer",minimum=0,maximum=100),support=choice("inherit normal tree off"),
               gap=dict(type="number",minimum=10,maximum=45),nest=choice("on off"),
+              strict_official=dict(FLAG,description="新任务默认严格，续办沿用。严格禁用经验参数，只有用户明确要求时才传 false。"),
               mass=choice("quick sliced"), out=TEXT, background=FLAG,
               assembly=POSITIVE, trust_sw=FLAG,selected_only=FLAG,
               select=dict(TEXT,description="只选行，例如 1,3"),include=TEXT,exclude=TEXT,
               part=dict(REPEATED,description="如 1:qty=2,infill=35,down=-Z"),
               hole=dict(REPEATED,description="如 1:H001:+0.4 或 2:H003:3.4:keep"),
               recover=dict(REPEATED,description="如 2:split 或 2:merge"),
-              guard=dict(REPEATED,description="如 2:brim，只在本次排盘生效"))),
+              guard=dict(REPEATED,description="仅兼容模式，如 2:brim，只在本次排盘生效"))),
     tool("pbs_query", "用 job 读取摘要或明细，或用 operation 查询本次后台处理。行号从 1 开始。",
          dict(job=TOKEN,operation=TOKEN,detail=choice("summary parts holes roots plates risks issues mass settings"),
               row=POSITIVE, find=TEXT, filter=choice("pending selected failed flagged"),
               offset=dict(type="integer",minimum=0),limit=dict(type="integer",minimum=1,maximum=40))),
-    tool("pbs_gui", "仅在用户要求人工操作时打开对应任务。需重新排盘，实机与路径由本人确认。",
+    tool("pbs_path_review","明确要求时对已排盘任务做临时离线路径筛查。候选段数不是碰撞次数，不保证安全，不导出上机文件。",
+         dict(job=TOKEN,revision=TOKEN,background=FLAG),("job","revision")),
+    tool("pbs_statics","对已排盘的指定副本做均匀实心线弹性初筛，不保证承载。先 preview，再用 mesh_id 和用户提供的固定面、载荷面、三轴总力 N、e MPa、nu 求解。",
+         dict(job=TOKEN,revision=TOKEN,row=POSITIVE,copy=POSITIVE,mode=choice("preview solve"),
+              detail=choice("regular dense"),mesh_id=dict(type="string",pattern="^[0-9a-f]{64}$"),
+              fixed=choice("-X +X -Y +Y -Z +Z"),load=choice("-X +X -Y +Y -Z +Z"),
+              force=dict(type="array",items=dict(type="number"),minItems=3,maxItems=3),
+              e=dict(type="number"),nu=dict(type="number"),background=FLAG),
+         ("job","revision","row")),
+    tool("pbs_gui", "仅在用户要求人工操作时打开对应任务。需重新排盘，本版暂停上机文件。",
          dict(job=TOKEN),("job",)),
 ]
 BY_NAME = {t["name"]:t for t in TOOLS}
@@ -113,6 +123,10 @@ def command(name, args):
         check(bool(a.get("job"))==bool(a.get("revision")),"续办任务须同时指定 job 和最新 revision。")
         check(not a.get("trust_sw") or a.get("job"),"先读取清单，用户确认来源后才可调用 SOLIDWORKS。")
         cmd=["run"]
+    elif name=="pbs_path_review":
+        cmd=["path-review",a.pop("job")]
+    elif name=="pbs_statics":
+        cmd=["statics",a.pop("job")]
     elif name=="pbs_gui":
         return ["gui",a["job"]]
     else:
@@ -120,7 +134,12 @@ def command(name, args):
         cmd=["show",a.pop("job"),a.pop("detail","summary")]
     for key,value in a.items():
         flag="--"+key.replace("_","-")
-        if type(value) is bool:
+        if key=="force":
+            cmd.extend([flag,*map(str,value)])
+        elif key=="strict_official":
+            # Explicit false is a mode change. Omission must keep the job policy.
+            cmd.append(flag+("=on" if value else "=off"))
+        elif type(value) is bool:
             if value:
                 cmd.append(flag)
         else:
@@ -166,7 +185,7 @@ class Tools:
             return future.result()
         background=args.pop("background",False)
         cmd=command(name,args)
-        if name!="pbs_run":
+        if name not in ("pbs_run","pbs_statics","pbs_path_review"):
             return invoke(cmd)
         if len(self.pending)>=16 or sum(not f.done() for f in self.pending.values())>=2:
             return dict(ok=False,error="请先取回尚未完成的操作结果。")

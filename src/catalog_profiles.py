@@ -117,7 +117,7 @@ def project_reason(model,diameter):
 
 def status(studio,m,d):
     if legacy(m,d):
-        return dict(level="slice",reason="参考工程 · 上机前另核对本机预设、实机与切片路径。")
+        return dict(level="slice",reason="参考工程 · 仅临时切片复核，无法完整核验喷头防碰撞，禁止导出上机文件。")
     try:
         resolve(studio,m,d)
         return dict(level="project",reason=project_reason(m,d))

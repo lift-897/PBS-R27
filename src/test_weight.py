@@ -147,10 +147,11 @@ G1 X12 E100
                     template = HERE/'templates'/(machine+'.json')
                     cfg = slicer.read_template(template)
                     result = slicer.export(template, machine, nozzle, items,
-                                          dict(studio=os.environ['PBS_TEST_STUDIO'],mode='print'),
+                                          dict(studio=os.environ['PBS_TEST_STUDIO'],mode='preview'),
                                           root, lambda _:None)
                     self.assertTrue(result['sliced'], result)
-                    report = weight.from_slice(root/result['files'][0], items, cfg)
+                    self.assertFalse(result['files'] or list(root.glob('*.3mf')))
+                    report = result['mass']
                     self.assertFalse(report['warnings'])
                     self.assertGreater(report['support'], 0)
                     self.assertGreater(report['adhesion'], 0)

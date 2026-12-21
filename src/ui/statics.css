@@ -1,0 +1,31 @@
+#feDialog{width:min(1040px,96vw);max-height:94vh;padding:18px 22px;font-size:13px;line-height:1.54}
+#feDialog h2{font-size:19px;margin:0}
+#feDialog .feTop,#feDialog .feTools,#feDialog .feLegend{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+#feDialog .feTop{margin:0 0 13px}#feDialog .feTop strong{font-weight:500;color:var(--primary);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:48%}
+#feDialog button,#feDialog select,#feDialog input{font-size:13px;padding:7px 10px}
+#feDialog .feBody{display:grid;grid-template-columns:minmax(0,1fr) 318px;gap:18px;align-items:start}
+#feDialog .feArt{border:1px solid var(--line);border-radius:12px;background:#0c191c;overflow:hidden}
+#feDialog canvas{display:block;width:100%;height:clamp(218px,43vh,430px);cursor:grab;touch-action:none}
+#feDialog canvas:active{cursor:grabbing}
+#feDialog .feTools,#feDialog .feLegend{padding:9px 12px;color:var(--secondary)}
+#feDialog .feTools{border-bottom:1px solid var(--line)}#feDialog .feTools button{padding:4px 9px}
+#feDialog .feLegend{border-top:1px solid var(--line);font-size:12px}
+#feDialog .feRamp{flex:1;background:linear-gradient(to right,#405ad5,#28b9cf,#6ed793,#ffcf60,#f46651);height:9px;border-radius:8px}
+#feDialog .feParams{display:flex;flex-direction:column;gap:10px}
+#feDialog .feGroup{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:9px}
+#feDialog .feVector{grid-template-columns:repeat(3,minmax(0,1fr))}
+#feDialog label{display:block;color:var(--secondary);font-size:13px}
+#feDialog label select,#feDialog label input{display:block;width:100%;min-width:0;margin-top:4px}
+#feDialog small{font-size:12px;color:var(--faint)}
+#feDialog .feBox{background:var(--subbar);border-radius:9px;padding:10px 13px;margin-top:10px;color:var(--secondary);overflow-wrap:anywhere}
+#feDialog .feAlert{background:var(--warning-bg);color:var(--warn)}
+#feDialog .feResult b{display:block;color:var(--primary);font-size:18px;font-weight:600;font-variant-numeric:tabular-nums}
+#feDialog #feError{color:var(--warn);margin:0}
+#feDialog .feHot{color:var(--warn);display:block}
+#feDialog #feStatus:empty,#feDialog #feError:empty{display:none}
+#feDialog #feStatus{color:var(--primary);padding:8px 0}
+#feDialog .feShortcut{margin-left:auto}
+#feDialog .feFoot{color:var(--faint);font-size:12px;margin-top:9px}
+@media(max-width:800px){#feDialog .feBody{grid-template-columns:1fr}#feDialog canvas{height:235px}}
+@media(max-width:1210px){.editTools{padding-inline:7px;gap:5px}.editTools button{padding-inline:6px}}
+@media(max-width:1110px){.editTools{overflow-x:auto;scrollbar-width:thin}.editTools button,.editTools #partTools{flex-shrink:0}}

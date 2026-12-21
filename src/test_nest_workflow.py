@@ -101,8 +101,8 @@ def check(root):
     validate_export(app, 'project')
     if os.environ.get('PBS_TEST_STUDIO'):
         app.pref['studio'] = os.environ['PBS_TEST_STUDIO']
-        run(app, 'export', mode='print')
-        validate_export(app, 'print')
+        run(app, 'previewPrint')
+        validate_export(app, 'preview')
     edited = by_label['03']
     turn = (edited['rotation'][2]+90) % 360
     run(app, 'rotate', id=edited['id'], face=edited['face'], rotation=[0,0,turn])

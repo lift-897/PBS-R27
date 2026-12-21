@@ -77,7 +77,7 @@ function riskInfo(r){
   '<small>'+(pr.level==='geometry'?'当前仅导出几何，不含工艺设置。':esc(pr.material)+' · '+esc(pr.bed))+'</small>'+
   '<div class="riskNumbers"><span>贴床面积<b>'+num(r.area)+' mm²</b></span><span>高度<b>'+num(r.height)+' mm</b></span></div>'+
   (r.reasons||[]).map(x=>note(x,r.level!=='low')).join('')+
-  '<h3>本款参数</h3>'+(r.changes.length?'<ul>'+r.changes.map(x=>'<li>'+esc(x)+'</li>').join('')+'</ul>':note('当前没有可自动调整的逐件参数。',false))
+  '<h3>本款参数</h3>'+(strictOfficial()?note('严格官方参数已启用。仅显示风险，不应用 PBS 经验调参。',false):r.changes.length?'<ul>'+r.changes.map(x=>'<li>'+esc(x)+'</li>').join('')+'</ul>':note('当前没有可自动调整的逐件参数。',false))
 }
 function riskTips(r){
  return '<h3>打印前复核</h3><ul>'+[...new Set([...(r.tips||[]),'核对实际打印板，清洁板面，检查热床调平和耗材干燥情况。'])].map(t=>'<li>'+esc(t)+'</li>').join('')+'</ul>'+
@@ -92,9 +92,9 @@ function drawRisk(p,r){
   panel.innerHTML+=note('先按当前朝向初评。自动排盘后会按实际贴床面和同款各副本重新核对。',false)+btn('assessNow','评估当前零件','soft');
   bind('assessNow',preflight);return
  }
- panel.innerHTML+=riskInfo(r)+(placed?(r.changes.length?btn('guardOne',r.enabled?'复核本款已选参数':'选择本款调整项',r.enabled?'soft':'primary'):'')+
-  '<small>按本盘方案中的同款 '+p.qty+' 件应用。重排或旋转后重新核对。</small>'+btn('reviewAll','查看全部已排零件','flat'):
-  note('初评仅供参考。排盘后才会询问是否修改参数。',false))+riskTips(r);
+ panel.innerHTML+=riskInfo(r)+(placed?(!strictOfficial()&&r.changes.length?btn('guardOne',r.enabled?'复核本款已选参数':'选择本款调整项',r.enabled?'soft':'primary'):'')+
+  '<small>'+(strictOfficial()?'已检查同款 '+p.qty+' 件。':'按本盘方案中的同款 '+p.qty+' 件应用。')+'重排或旋转后重新核对。</small>'+btn('reviewAll','查看全部已排零件','flat'):
+  note(strictOfficial()?'初评仅供参考，请排盘后核对实际放置情况。':'初评仅供参考。排盘后才会询问是否修改参数。',false))+riskTips(r);
  bind('guardOne',()=>guardDialog(false,p.id));
  bind('reviewAll',()=>guardDialog(false))
 }

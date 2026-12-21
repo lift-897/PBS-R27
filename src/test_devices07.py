@@ -55,6 +55,10 @@ class TestDevices(unittest.TestCase):
         with TemporaryDirectory() as temp, patch.dict(os.environ,SWPRINT_DATA=temp), \
                 patch.object(slicer,'_run_cli',side_effect=AssertionError('unexpected slice')) as cli:
             import engine, safety
+            # Test discovery can import engine before SWPRINT_DATA is set.
+            isolated = patch.object(engine, 'DATA', Path(temp))
+            isolated.start()
+            self.addCleanup(isolated.stop)
             self.assertEqual(engine.DATA,Path(temp))
             app=engine.Engine()
             app.pref['studio']=''

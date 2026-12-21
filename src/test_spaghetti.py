@@ -6,6 +6,7 @@ import re
 import sys
 import tempfile
 import unittest
+from unittest.mock import patch
 from xml.etree import ElementTree as ET
 from zipfile import ZipFile
 
@@ -159,7 +160,7 @@ class RiskCases(unittest.TestCase):
                     if int(extruder) != nozzle:
                         self.assertEqual(opts['outer_wall_speed'].split(',')[i],expected['outer_wall_speed'][i])
                 result = slicer.export(self.template,machine,nozzle,self.items,
-                                       dict(mode='both' if studio else 'project',studio=studio),
+                                       dict(mode='project',studio=studio),
                                        self.root,progress=lambda _:None)
                 with ZipFile(self.root/result['files'][0]) as z:
                     self.assertEqual(json.loads(z.read(slicer.SET)),expected)
@@ -167,20 +168,26 @@ class RiskCases(unittest.TestCase):
                     self.assertEqual({k:a[k] for k in opts},opts)
                     self.assertFalse(set(opts) & set(b))
                 if studio:
-                    self.assertTrue(result['sliced'],result)
-                    with ZipFile(self.root/result['files'][1]) as z:
-                        self.assertEqual(json.loads(z.read(slicer.SET)),expected)
-                        code = z.read(slicer.CODE).decode('utf8','replace')
-                    first,second = code.split('; CHANGE_LAYER')[1:3]
-                    def section(layer, ident):
-                        return layer.split('; start printing object, unique label id: '+ident,1)[1].split('; stop printing object',1)[0]
-                    self.assertIn('; FEATURE: Brim',section(first,'101'))
-                    self.assertNotIn('; FEATURE: Brim',section(first,'102'))
-                    def outer_speed(obj):
-                        wall = section(second,obj).split('; FEATURE: Outer wall',1)[1]
-                        return float(re.search(r'^G1 F([\d.]+)',wall,re.MULTILINE)[1])/60
-                    self.assertLessEqual(outer_speed('101'),100)
-                    self.assertGreater(outer_speed('102'),100)
+                    validate=slicer._validate_slice
+                    def inspect(z,*args):
+                        validated=validate(z,*args)
+                        code=z.read(slicer.CODE).decode('utf8','replace')
+                        first,second = code.split('; CHANGE_LAYER')[1:3]
+                        def section(layer, ident):
+                            return layer.split('; start printing object, unique label id: '+ident,1)[1].split('; stop printing object',1)[0]
+                        self.assertIn('; FEATURE: Brim',section(first,'101'))
+                        self.assertNotIn('; FEATURE: Brim',section(first,'102'))
+                        def outer_speed(obj):
+                            wall = section(second,obj).split('; FEATURE: Outer wall',1)[1]
+                            return float(re.search(r'^G1 F([\d.]+)',wall,re.MULTILINE)[1])/60
+                        self.assertLessEqual(outer_speed('101'),100)
+                        self.assertGreater(outer_speed('102'),100)
+                        return validated
+                    with patch.object(slicer,'_validate_slice',side_effect=inspect):
+                        preview=slicer.export(self.template,machine,nozzle,self.items,
+                                              dict(mode='preview',studio=studio),
+                                              self.root,progress=lambda _:None)
+                    self.assertTrue(preview['sliced'] and preview['releaseBlocked'] and not preview['files'])
 
 
 if __name__=='__main__':

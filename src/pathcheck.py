@@ -1,8 +1,8 @@
-"""Check Studio's sliced extrusion footprints before releasing a print file.
+"""Inspect temporary Studio paths. No result authorizes a printer file.
 
-Scope: linear XY depositions in the model layers of a single-filament Studio
-job, with absolute coordinates and relative E. Travel, startup/purge moves,
-hardware clearance, material shrinkage and adhesion are outside this check.
+Extrusion footprints are checked per layer. A separate, incomplete geometric
+screen compares linear non-deposition moves against already deposited lines.
+It never models the physical tool envelope, startup, purge, or print warping.
 """
 from collections import Counter, defaultdict
 from functools import cached_property
@@ -110,8 +110,110 @@ def _number(token):
     return n
 
 
+class _Deposits:
+    """One layer of variable-width beads in chronological order."""
+    def __init__(self, layer, entries):
+        self.layer = layer
+        self.top = max(e[0] for e in entries)
+        self.labels = [e[1:3] for e in entries]
+        self.radii = np.asarray([e[3] for e in entries])
+        self.radius = float(self.radii.max())
+        self.lines = shapely.linestrings(np.asarray([e[4] for e in entries]).reshape(-1,2,2))
+        self.index = shapely.STRtree(self.lines)
+
+    def contact(self, start, end, limit):
+        # Clip at the observed highest deposition Z, not a made-up safe Z-hop.
+        # Treat a pure descent (or the end of a diagonal descent) as a point.
+        if limit == 0 or min(start[2],end[2]) > self.top:
+            return None
+        a,b = start[:2],end[:2]
+        if max(start[2],end[2]) > self.top:
+            t = (self.top-start[2])/(end[2]-start[2])
+            pt = tuple(x+t*(y-x) for x,y in zip(a,b))
+            if start[2] > self.top:
+                a = pt
+            else:
+                b = pt
+        shape = shapely.Point(a) if a == b else shapely.LineString([a,b])
+        indices = self.index.query(shape, predicate='dwithin', distance=self.radius)
+        if limit is not None:
+            indices = indices[indices < limit]
+        if not len(indices):
+            return None
+        lines, radii = self.lines[indices], self.radii[indices]
+        hit = shapely.distance(shape,lines) <= radii
+        if start[2] <= end[2]:
+            # Exiting a bead at the departure point is expected. Bead capsules
+            # are convex, so a straight segment cannot exit and re-enter one.
+            hit &= shapely.distance(shapely.Point(a),lines) > radii
+        if np.any(hit):
+            return self.labels[int(indices[hit].min())]
+        return None
+
+
+class _Travel:
+    """Bound working memory to the current and previous layer."""
+    def __init__(self):
+        self.entries = []
+        self.moves = []
+        self.previous = None
+        self.older_top = None
+        self.report = dict(complete=False,moves=0,unassessed=0,candidates=0,
+                           retracting=0,descending=0,examples=[])
+        self.examples = [[],[],[]]
+
+    def add(self, cmd, start, end, retracting):
+        if cmd in (b'G2',b'G3'):
+            self.report['unassessed'] += 1
+        elif start != end:
+            if None in start or None in end:
+                self.report['unassessed'] += 1
+            else:
+                self.moves.append((start,end,len(self.entries),retracting))
+                self.report['moves'] += 1
+
+    def finish(self, layer):
+        current = _Deposits(layer,self.entries)
+        for start,end,limit,retracting in self.moves:
+            if self.older_top is not None and min(start[2],end[2]) <= self.older_top:
+                self.report['unassessed'] += 1
+            for deposits,count in ((current,limit),(self.previous,None)):
+                if deposits is None:
+                    continue
+                hit = deposits.contact(start,end,count)
+                if hit:
+                    self.report['candidates'] += 1
+                    descending = end[2] < start[2]
+                    self.report['descending'] += int(descending)
+                    self.report['retracting'] += int(retracting)
+                    # Repeated planar wipe strokes can otherwise crowd out
+                    # every descent from the bounded preview.
+                    samples = self.examples[0 if descending else 2 if retracting else 1]
+                    if len(samples) < 8:
+                        label,role = hit
+                        samples.append({'layer':layer,'from':list(start),'to':list(end),
+                            'label':label,'role':_ROLE[role],'depositedLayer':deposits.layer,
+                            'descending':descending,'retracting':retracting})
+                    break
+        if self.previous is not None:
+            self.older_top = self.previous.top
+        self.previous = current
+        self.entries.clear()
+        self.moves.clear()
+
+    def result(self):
+        r = self.report
+        r['examples'] = [row for group in self.examples for row in group][:8]
+        r['summary'] = (f"发现 {r['candidates']} 段空驶或下降可能接触已挤出的线条。"
+                        f"其中 {r['descending']} 段下降，{r['retracting']} 段带回抽，两类可能重叠。"
+                        "正常擦拭也可能计入，候选数量不代表碰撞次数。"
+                        "仅按喷嘴中心轨迹、当前及上一层已挤出的线宽筛查。"
+                        "未完整覆盖喷头外形、圆弧空驶、启动、擦料和实机偏差，不能据此判定安全。")
+        return r
+
+
 def inspect(g, records, machine, nozzle, cfg):
-    """Return JSON-safe path statistics; refuse printing when unverifiable."""
+    """Return JSON-safe statistics for offline review only."""
     limits = machines.limits(machine, nozzle)
     if (cfg.get('pbs_geometry_only') or cfg.get('printer_model') != 'Bambu Lab '+machine
             or str(cfg.get('use_relative_e_distances')) != '1'):
@@ -141,10 +243,12 @@ def inspect(g, records, machine, nozzle, cfg):
     layer = 0
     groups = defaultdict(list)
     counts = Counter()
+    travel = _Travel()
     stats = {'warnings': [], 'first_layer_gap_mm': None, 'closest_parts': []}
 
     def finish():
         gap, parts = _layer(layer, groups, names, limits, zones)
+        travel.finish(layer)
         if layer == 1:
             stats['first_layer_segments'] = dict(counts)
             stats['closest_parts'] = parts
@@ -224,6 +328,7 @@ def inspect(g, records, machine, nozzle, cfg):
             elif key not in (b'F', b'I', b'J', b'P', b'R'):
                 raise ValueError('切片运动参数无法识别。')
         if e <= 0:
+            travel.add(cmd,(oldx,oldy,oldz),(x,y,z),e<0)
             continue
         if cmd in (b'G2', b'G3'):
             raise ValueError('暂不支持圆弧挤出路径复核，请关闭圆弧拟合后重切。')
@@ -235,6 +340,7 @@ def inspect(g, records, machine, nozzle, cfg):
                 or max(abs(oldz-layer_z), abs(z-layer_z)) > .002):
             raise ValueError(f'第 {layer} 层挤出路径的零件、线宽、坐标或层高无法确认。')
         groups[owner, role, line_width/2].append((oldx, oldy, x, y))
+        travel.entries.append((max(oldz,z),names[owner],role,line_width/2,(oldx,oldy,x,y)))
         if role == 'model':
             printed.add(owner)
         counts[role] += 1
@@ -243,5 +349,5 @@ def inspect(g, records, machine, nozzle, cfg):
     finish()
     if names.keys() != printed:
         raise ValueError('部分零件只有支撑或附着路径，缺少实际模型挤出。')
-    stats.update(layers=layer, segments=dict(counts))
+    stats.update(layers=layer, segments=dict(counts), travel=travel.result())
     return stats

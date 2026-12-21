@@ -39,4 +39,15 @@
 .voidCard path{fill:#365b55;stroke:#91c2b9;vector-effect:non-scaling-stroke;stroke-width:1}
 .voidCard .innerVoid{stroke:var(--warn);fill:#8a6138}
 #dialog:has(.finalGate){width:min(710px,95vw)}
+#noRelease.flat{display:flex;align-items:center;gap:5px;font-size:12px;color:var(--warn);white-space:nowrap}
+#noRelease svg{width:15px;height:15px;fill:none;stroke:currentColor;stroke-width:1.6;stroke-linecap:round}
+#modal .finalGate{display:block;min-height:0;overflow:auto}
+#modal .finalGate .gateLead{margin-bottom:6px}
+#modal .finalGate p,#modal .reviewGuide p{margin:6px 0}
+.travelCheck,.reviewGuide{border:1px solid var(--line);background:var(--input);padding:10px 12px;margin-top:8px;border-radius:9px}
+.travelCheck b,.reviewGuide h3{font-size:13px}
+.travelCheck .travelList{list-style:none;margin:7px 0 0;padding:0}
+.travelList li+li{border-top:1px solid var(--line);padding-top:6px}
+.travelList li small{font-variant-numeric:tabular-nums}
+.reviewGuide{font-size:13px;color:var(--secondary)}
 @media(max-height:720px){#modal:has(.gate){padding:12px 18px}.gateMeta{margin-bottom:8px;padding:7px 12px}.gate label{margin:7px 0}}

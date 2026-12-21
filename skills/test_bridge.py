@@ -42,6 +42,10 @@ def main(folder):
 
     seed = call("run","--sample","--device","h2s","--to","list")
     job = seed["job"]
+    assert seed["strict_official"] is True and call("show",job,"settings")["settings"]["strict_official"] is True
+    assert seed["releaseBlocked"] and seed["level"]=="project"
+    call("statics",job,"--revision",seed["revision"],"--row","1",success=False)
+    assert call("path-review",job,"--revision",seed["revision"])["status"]=="needs_input"
     selected = call("show",job,"parts","--filter","selected")
     assert selected["total"]==2 and all(not p["holes"] for p in selected["parts"])
     cmd = ("run","--job",job)
@@ -51,11 +55,13 @@ def main(folder):
     assert call("show", job,"parts","--limit","1","--offset","1")["parts"][0]["row"]==2
     assert call("show",job,"holes","--row","1","--limit","1")["holes"][0]["hole"]=="H001"
     assert call("show",job,"risks","--filter","flagged")["total"]==0
-    assert call("show",job,"settings")["settings"]["machine"]=="H2S"
+    assert plan["strict_official"] is True and call("show",job,"settings")["settings"]["machine"]=="H2S"
     call(*cmd,"--part","9:infill=30",success=False)
     call(*cmd,"--hole","1:H001:+0.8",success=False)
     call(*cmd,"--guard","1:machine_start_gcode",success=False)
     assert call("show",job)==plan
+    call("path-review",job,"--revision",seed["revision"],success=False)
+    call("path-review",job,"--revision",plan["revision"],"--confirmed",success=False)
 
     output=folder/"汉字 输出 (1)"
     done=call(*cmd,"--part","1:down=-Z,infill=42","--hole","1:H001:+0.4",
@@ -78,7 +84,19 @@ def main(folder):
     datafile.write_bytes(datafile.read_bytes()+b"\n")
     call("show",job,success=False)
     call(*cmd,"--part","1:infill=50",success=False)
+    call(*cmd,"--revision",raw["revision"],"--strict-official","off","--to","list",success=False)
     assert call(*cmd,"--to","list")["selected"]==1
+    # Handoff from a pre-policy desktop: the persisted task has no mode flag.
+    older = json.loads(datafile.read_bytes())
+    older["settings"].pop("strict_official")
+    datafile.write_bytes(json.dumps(older).encode())
+    old_index = json.loads((dest/"index.json").read_bytes())
+    old_index["summary"].pop("strict_official")
+    old_index["digest"] = hashlib.sha256(datafile.read_bytes()).hexdigest()
+    (dest/"index.json").write_bytes(json.dumps(old_index).encode())
+    assert call("show",job)["strict_official"] is False
+    assert call(*cmd,"--to","list")["strict_official"] is False
+    assert call(*cmd,"--strict-official","on","--to","list")["strict_official"] is True
     assert not (folder/"jobs").exists() and not (folder/"preferences.json").exists()
     print("PASS isolated history, compact queries, resumption, settings, editable 3MF, STL and stale input",flush=True)
 
@@ -92,11 +110,38 @@ def main(folder):
     cmd=("run","--job",plan["job"])
     upright=call(*cmd,"--part","1:down=-Z")
     assert upright["risk"].get("high") or upright["risk"].get("medium")
+    assert upright["strict_official"] is True
+    check=("statics",plan["job"],"--revision",upright["revision"],"--row","1")
+    call(*check,"--copy","2",success=False)
+    preview=call(*check)
+    assert {"-Z","+Z"}<=set(preview["available"]) and "cells" not in preview
+    solve=(*check,"--mode","solve","--fixed=-Z","--load=+Z","--force","0","0","1","--e","2000","--nu","0")
+    call(*solve,"--mesh-id","0"*64,success=False)
+    result=call(*solve,"--mesh-id",preview["meshId"])
+    assert "stressMap" not in result and "cells" not in result and result["units"]["stress"]=="MPa"
+    assert abs(result["stress"]-1/81)<1e-6 and abs(result["travel"]-65/81/2000)<1e-8,result
+    assert call("show",plan["job"])==upright
+    print("PASS statics preview, stale mesh rejection, uniaxial stress/displacement, job unchanged",flush=True)
+    risk=call("show",plan["job"],"risks")["risks"][0]
+    assert not risk["selected"] and not risk["proposals"]
+    assert "严格" in call(*cmd,"--guard","1:brim",success=False)["error"]
+    call(*cmd,"--strict-official","off",success=False)
+    call(*cmd,"--strict-official","off","--revision",plan["revision"],success=False)
+    assert call("show",plan["job"])==upright
+    compat=call(*cmd,"--strict-official","off","--revision",upright["revision"])
+    assert compat["strict_official"] is False
+    call(*check,success=False)
     risk=call("show",plan["job"],"risks")["risks"][0]
     assert not risk["selected"] and any(a["key"]=="brim" for a in risk["proposals"])
     guarded=call(*cmd,"--guard","1:brim","--to","project")
     assert guarded["guarded"]==1
     assert set(call("show",plan["job"],"plates")["plates"][0]["guard"])=={"brim_type","brim_width"}
+    strict=call(*cmd,"--strict-official","on","--to","project")
+    assert strict["strict_official"] is True and strict["status"]=="project" and "guarded" not in strict
+    assert not call("show",plan["job"],"plates")["plates"][0].get("guard")
+    xml=same_settings(strict["output"],"H2D",2,1)
+    assert "brim_width" not in xml and "brim_type" not in xml
+    print("PASS strict guard rejection, explicit mode switching, legacy jobs, no residual Brim",flush=True)
     assert hashlib.sha256(pillar.read_bytes()).digest()==before
     multi=source/"多实体打印件.stl"
     one=trimesh.creation.box([12,16,5])
@@ -121,13 +166,21 @@ def main(folder):
     partial=call("run","--job",review["job"],"--to","project","--selected-only")
     assert partial["selected"]==1 and partial["pending"]==1 and Path(partial["output"]).is_file()
     cfg=json.loads((APP / "templates/H2D.json").read_text("utf-8-sig"))
+    original_fill=int(float(cfg["sparse_infill_density"].strip("%")))
+    cfg["sparse_infill_density"]="27%" if original_fill!=27 else "28%"
     cfg["machine_start_gcode"]+="\\n; changed test preset"
     (folder/"H2D.json").write_text(json.dumps(cfg),"utf8")
     prefs=dict(custom={"H2D":"fixture"},studio="",out=str(folder/"blocked"))
     (folder/"preferences.json").write_text(json.dumps(prefs),"utf8")
     blocked=call("run",pillar,"--to","project")
     assert blocked["status"]=="needs_input" and blocked["preset"]=="blocked"
+    assert blocked["strict_official"] and blocked["level"]=="geometry"
+    assert call("show",blocked["job"],"settings")["profile"]["level"]=="geometry"
+    assert call("show",blocked["job"],"parts")["parts"][0]["infill"]==original_fill
     assert not (folder/"blocked").exists() and "output" not in blocked
+    preflight=call("path-review",blocked["job"],"--revision",blocked["revision"])
+    assert preflight["status"]=="needs_input" and preflight["releaseBlocked"] and "plates" not in preflight
+    assert call("show",blocked["job"])==blocked
     stl=call("run","--job",blocked["job"],"--to","stl")
     assert Path(stl["output"]).is_file() and stl["output"].endswith(".stl")
     print("PASS pending scope gate, native trust required, modified machine script limited to STL")

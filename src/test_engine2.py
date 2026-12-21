@@ -1,4 +1,4 @@
-r"""Exercise the embedded sample, both output modes and each-copy rotations offline.
+r"""Exercise the embedded sample, editable export and temporary-only review and each-copy rotations offline.
 
 Run with "python -B -X utf8 src\test_engine2.py".
 No real customer task is loaded. All temporary files are under work/.
@@ -24,20 +24,20 @@ def snapshot(app):
     return dict(key=app.p['key'],settings=deepcopy(app.p['settings']),updates=updates)
 
 
-def reviewed_export(app, data):
+def reviewed_preview(app, data):
     app.action('safety',data)
     report=app.tool_result
-    assert report['print'], (report['blocks'],report['trust']['issues'])
+    assert report['preview'] and not report['print'] and report['releaseBlocked'], (report['blocks'],report['trust']['issues'])
     checks={k:True for k in ('machine','material','plate','condition','cavities','risks','defaults')}
-    app.action('export',dict(data,ticket=report['token'],confirmed=True,checks=checks))
-    assert not app.result and app.pending_print
-    app.action('releasePrint',dict(data,token=app.tool_result['token'],confirmed=True))
+    app.action('previewPrint',dict(data,ticket=report['token'],confirmed=True,checks=checks))
+    assert app.pending_print is None
+    assert app.tool_result['releaseBlocked'] and 'token' not in app.tool_result
 
 
 def run(app,op,**extra):
     data={**snapshot(app),**extra}
-    if op=='export' and extra.get('mode')=='print':
-        reviewed_export(app,data)
+    if op=='previewPrint':
+        reviewed_preview(app,data)
     else:
         app.action(op,data)
     app.persist()
@@ -53,6 +53,16 @@ def plate_state(app):
 
 def validate_export(app,mode):
     import numpy as np, slicer, trimesh
+    if mode=='preview':
+        s=app.tool_result
+        assert len(s['stats'])==len(app.items)
+        for stat in s['stats']:
+            assert stat['sliced'] and not stat['files'] and stat['layers']>0 and stat['grams']>0
+            assert not stat['paths']['travel']['complete'] and stat['releaseBlocked']
+        assert not list(Path(app.pref['out']).rglob('*.gcode.3mf'))
+        print('PASS only temporary review', s['stats'][0]['layers'],'layers', s['stats'][0]['grams'],'g')
+        return
+    assert mode=='project'
     result=app.result
     assert len(app.items)==1
     assert result['mode']==mode
@@ -61,7 +71,7 @@ def validate_export(app,mode):
     assert len(files)==1,result
     metrics=result['stats'][0]
     assert metrics['files']==[files[0].name]
-    assert metrics['sliced']==(mode=='print')
+    assert not metrics['sliced']
     report=json.loads((folder/'核对记录.json').read_text('utf8'))
     assert report['mode']==mode and report['trays']==[[{k:v for k,v in r.items() if k!='path'} for r in tray] for tray in app.items]
     task=(folder/'打印任务.txt').read_text('utf-8-sig')
@@ -77,27 +87,19 @@ def validate_export(app,mode):
         assert cfg['enable_prime_tower']==template['enable_prime_tower']=='1'
         assert int(cfg['filament_map'][0])==nozzle
         objects=[n for n in z.namelist() if n.startswith('3D/Objects/')]
-        if mode=='project':
-            assert slicer.CODE not in z.namelist()
-            assert not files[0].name.endswith('.gcode.3mf')
-            assert len(objects)==len(app.items[0])
-            main=ET.fromstring(z.read(slicer.MAIN))
-            for index,part in enumerate(app.items[0]):
-                root=ET.fromstring(z.read('3D/Objects/object_%d.model'%(index+1)))
-                verts=np.array([[float(v.get(c)) for c in 'xyz'] for v in root.iterfind('.//{*}vertex')])
-                tr=main.findall('.//{*}item')[index].get('transform')
-                placed=verts+np.array(list(map(float,tr.split()[-3:])))
-                assert np.allclose(np.ptp(placed,axis=0),part['size'],atol=2e-5)
-                assert abs(placed[:,2].min())<1e-5
-                raw=trimesh.load_mesh(part['path'])
-                assert np.allclose(raw.vertices+[part['x'],part['y'],0],placed,atol=2e-5)
-        else:
-            assert files[0].name.endswith('.gcode.3mf')
-            assert not objects and slicer.CODE in z.namelist()
-            assert metrics['grams']>0 and metrics['layers']>0
-            code=z.read(slicer.CODE)
-            assert b'; EXECUTABLE_BLOCK_END' in code[-128:]
-            assert b'; enable_prime_tower = 1' in code
+        assert slicer.CODE not in z.namelist()
+        assert not files[0].name.endswith('.gcode.3mf')
+        assert len(objects)==len(app.items[0])
+        main=ET.fromstring(z.read(slicer.MAIN))
+        for index,part in enumerate(app.items[0]):
+            root=ET.fromstring(z.read('3D/Objects/object_%d.model'%(index+1)))
+            verts=np.array([[float(v.get(c)) for c in 'xyz'] for v in root.iterfind('.//{*}vertex')])
+            tr=main.findall('.//{*}item')[index].get('transform')
+            placed=verts+np.array(list(map(float,tr.split()[-3:])))
+            assert np.allclose(np.ptp(placed,axis=0),part['size'],atol=2e-5)
+            assert abs(placed[:,2].min())<1e-5
+            raw=trimesh.load_mesh(part['path'])
+            assert np.allclose(raw.vertices+[part['x'],part['y'],0],placed,atol=2e-5)
         print('PASS',mode,files[0].name,'template changes',sorted(diffs),'layers',metrics['layers'],'g',metrics['grams'],flush=True)
 
 
@@ -177,15 +179,15 @@ def main(data):
     previous=set(Path(app.pref['out']).rglob('*.3mf'))
     if '--skip-cli' not in sys.argv:
         with patch.object(slicer,'_run_cli',side_effect=RuntimeError('forced CLI failure')):
-            try:run(app,'export',mode='print')
+            try:run(app,'previewPrint')
             except ValueError as exc:assert 'forced CLI failure' in str(exc),exc
             else:raise AssertionError('Failed slice was released')
         assert app.result is None and app.pending_print is None
         assert set(Path(app.pref['out']).rglob('*.3mf'))==previous
-    print('PASS failed print-only leaves no fallback .3mf',flush=True)
+    print('PASS failed preview leaves no fallback .3mf',flush=True)
     if '--skip-cli' not in sys.argv:
-        run(app,'export',mode='print')
-        validate_export(app,'print')
+        run(app,'previewPrint')
+        validate_export(app,'preview')
     assert before=={m:checksum(app.template(m)) for m in ('H2D','H2S')}
     updates=snapshot(app)['updates'];updates[copies['id']]['qty']=1
     run(app,'save',updates=updates)

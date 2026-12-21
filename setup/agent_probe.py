@@ -66,7 +66,11 @@ def mcp(opts):
                        clientInfo=dict(name="pbs-agent-probe", version="1"))
             require(init["serverInfo"]["name"] == "pbs-r27", "unexpected server")
             rpc("notifications/initialized")
-            require(TOOLS <= {t["name"] for t in rpc("tools/list")["tools"]}, "missing tools")
+            available = {t["name"] for t in rpc("tools/list")["tools"]}
+            expected = set(TOOLS)
+            if init["serverInfo"].get("version") == "0.7.2":
+                expected.update({"pbs_statics", "pbs_path_review"})
+            require(expected <= available, "missing tools")
             catalog = tool("pbs_catalog")
             require(catalog.get("models", 0) > 0 and "h2s" in catalog["devices"], "catalog failed")
             data = tool("pbs_run", sample=True, device="h2s", diameter=0.4, to="plan", background=True)
