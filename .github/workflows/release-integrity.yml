@@ -1,0 +1,49 @@
+name: PBS release integrity
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: "23 4 * * *"
+permissions: {}
+jobs:
+  verify:
+    if: github.repository == 'lift-897/PBS-R27' && github.ref == 'refs/heads/main'
+    permissions:
+      contents: read
+      attestations: read
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: lift-897/PBS-R27
+    steps:
+      - name: Check immutable tag and download hashes without running the package
+        shell: bash
+        run: |
+          set -euo pipefail
+          gh api "repos/$GH_REPO/contents/release-lock.json?ref=$GITHUB_SHA" --jq .content | base64 -d > pin
+          tag=$(jq -er .tag pin)
+          sha=$(jq -er .sha256 pin)
+          asset=PBS_R27_Beta_x64.zip
+          jq -e --arg asset "$asset" '.asset == $asset' pin
+          [[ "$tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-beta\.[0-9]+)?$ && "$sha" =~ ^[a-f0-9]{64}$ ]]
+          gh api "repos/$GH_REPO/releases/tags/$tag" > release
+          jq -e --arg tag "$tag" --arg hash "sha256:$sha" --arg asset "$asset" '
+            .immutable == true and .draft == false and .tag_name == $tag and
+            ([.assets[] | select(.name == $asset and .state == "uploaded")] | map(.digest)) == [$hash]' release
+          gh api "repos/$GH_REPO/releases?per_page=30" > published
+          jq -e --arg tag "$tag" '[.[] | select(.draft == false)] | max_by(.published_at).tag_name == $tag' published
+          files=("$asset" PBS_R27_Skill.zip README.pdf PBS_R27_matrix.csv)
+          jq -e '(.assets | length) == 5' release
+          gh release download "$tag" -p SHA256SUMS.txt
+          gh release verify-asset "$tag" SHA256SUMS.txt
+          for file in "${files[@]}"; do
+            gh release download "$tag" -p "$file"
+            digest=$(sha256sum "$file" | cut -d ' ' -f 1)
+            jq -e --arg name "$file" --arg hash "sha256:$digest" '
+              [.assets[] | select(.name == $name and .state == "uploaded") | .digest] == [$hash]' release
+            awk -v file="$file" -v hash="$digest" '$2 == file {n++; if (tolower($1) != hash) exit 1} END {if(n != 1) exit 1}' SHA256SUMS.txt
+            gh release verify-asset "$tag" "$file"
+          done
+      - name: Report a failed check
+        if: failure()
+        run: echo "::error::Release verification did not complete. Pause installation and review the log, metadata and network status."
