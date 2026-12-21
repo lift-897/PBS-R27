@@ -3,7 +3,18 @@ import http.server, urllib.parse, socket, sys, mimetypes, tempfile, time, thread
 from pathlib import Path
 from engine import Engine, DATA, ROOT, safe, require
 from branding import DISPLAY_NAME
+import storage
 HOME_PAGE=(ROOT/'ui/index.html').read_text(encoding='utf-8').replace('{{PRODUCT}}',DISPLAY_NAME).encode('utf-8')
+def discard_upload(folder,path):
+ # Only remove the single temporary file created by this server.
+ try:
+  if path.parent==folder and folder.name.startswith('drop-') and folder.resolve()==folder:
+   path.unlink(missing_ok=True)
+   folder.rmdir()
+ except OSError:
+  pass
+
+
 class LocalServer(http.server.ThreadingHTTPServer):
  # Chromium opens six local asset connections together. Windows can refuse
  # the last script when the default five-slot listen queue fills on startup.
@@ -43,26 +54,34 @@ class Http(http.server.BaseHTTPRequestHandler):
      require(0<size<=2048*1024*1024 and not app.status['busy'],'文件超出 2 GB 或有任务运行中')
      name=Path(urllib.parse.unquote(self.headers.get('X-File',''))).name
      require(name and not re.search(r'[:<>"/\\|?*\x00-\x1f]',name) and not os.path.isreserved(name) and Path(name).suffix.lower() in ('.step','.stp','.stl','.zip','.sldprt','.3mf'),'请选择 ZIP、单个模型或 3MF 模板')
-     temp=Path(tempfile.mkdtemp(dir=DATA,prefix='drop-'))
+     temp=Path(tempfile.mkdtemp(dir=storage.destination(app).parent,prefix='drop-'))
      path=temp/name
-     with path.open('xb') as sink:
-      while size:
-       buf=self.rfile.read(min(size,1024*1024))
-       if not buf:raise ValueError('文件传输不完整')
-       size-=len(buf);sink.write(buf)
-     uploads[temp.name]=path;return self.reply({'key':temp.name})
-    require(route in ('favorite','aiOpen','aiShare','aiAllow','aiRemove','import','sample','open','native','analyze','prepare3d','save','plan','rotate','export','home','template','restore','out','studio',
+     try:
+      with path.open('xb') as sink:
+       while size:
+        buf=self.rfile.read(min(size,1024*1024))
+        if not buf:raise ValueError('文件传输不完整')
+        size-=len(buf);sink.write(buf)
+      uploads[temp.name]=(temp,path)
+      return self.reply({'key':temp.name})
+     except Exception:
+      uploads.pop(temp.name,None)
+      discard_upload(temp,path)
+      raise
+    require(route in ('storage','favorite','aiOpen','aiShare','aiAllow','aiRemove','import','sample','open','native','analyze','prepare3d','save','plan','rotate','export','home','template','restore','out','studio',
                       'recover','handoff','cutPreview','cutApply','cutClear','guard','risk','weigh','stock','safety','releasePrint','cancelPrint') and size<12*1024*1024 and self.headers.get_content_type()=='application/json','无效任务')
     d=json.loads(self.rfile.read(size))
     if d.get('uploaded'):
      require(route in ('template','import'),'无效上传')
-     path=uploads.pop(d['uploaded']);d['path']=str(path)
-    app.start(route,d)
+     temp,path=uploads.pop(d['uploaded']);d['path']=str(path)
+    try:app.start(route,d)
+    except Exception:
+     if d.get('uploaded'):discard_upload(temp,path)
+     raise
     if d.get('uploaded'):
      def clear():
       while app.status['busy']:time.sleep(.2)
-      if path.parent.parent==DATA and path.parent.name.startswith('drop-'):
-       path.unlink(missing_ok=True);path.parent.rmdir()
+      discard_upload(temp,path)
      threading.Thread(target=clear,daemon=True).start()
     return self.reply({'accepted':True})
    if route=='shutdown':
@@ -106,3 +125,4 @@ if __name__=='__main__':
  threading.Thread(target=warm_geometry,daemon=True).start()
  server.serve_forever(poll_interval=.15)
  server.server_close()
+ for folder,path in list(uploads.values()):discard_upload(folder,path)

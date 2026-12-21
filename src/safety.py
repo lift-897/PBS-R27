@@ -197,6 +197,8 @@ def raw_geometry(app):
 
 
 def export(app, data):
+    import storage
+    require(not storage.internal(app,Path(app.pref["out"])), "请在任务工作区之外选择导出目录。")
     mode=data.get("mode","project")
     require(mode in ("geometry","project","print"),"请选择独立导出类型。")
     if mode=="geometry":
@@ -258,6 +260,8 @@ def export(app, data):
 
 
 def release(app,data):
+    import storage
+    require(not storage.internal(app,Path(app.pref["out"])), "请在任务工作区之外选择导出目录。")
     from engine import save
     p=app.pending_print
     require(p and data.get("token")==p["token"] and data.get("confirmed") is True,

@@ -1,12 +1,22 @@
 # PBS R27 · SOLIDWORKS 装配体批量导出 3MF 与拓竹自动排盘
 
-**从 SOLIDWORKS Pack and Go 到 Bambu Studio，一次整理整套装配体的 3D 打印件。** PBS R27 目前主要适配战队的机械研发流程，0.7.0 beta.1 仍在测试和完善。
+**从 SOLIDWORKS Pack and Go 到 Bambu Studio，一次整理整套装配体的 3D 打印件。** PBS R27 目前主要适配战队的机械研发流程，0.7.1 beta.1 正在本机内测。
 
 **Print Bridge for SOLIDWORKS** is a Windows app for batch 3D print preparation. Use the desktop UI, a local AI skill, the CLI or a Model Context Protocol (MCP) client to prepare parts and plan layouts for 16 Bambu Lab printers. Editable 3MF projects require a matching profile. Only the desktop UI can release pre-sliced files, limited to H2D and H2S with verified 0.4 mm standard-flow presets. PBS never starts a print.
 
 机械同学画完装配体后，往往还要逐个打开零件、找出哪些需要打印、统计重复件，再一个个导进切片软件。PBS R27 可以直接读 SOLIDWORKS Pack and Go 压缩包，把这些工作集中到一张可核对的清单里。确认零件、孔径和朝向后，就能按盘导出。
 
-[下载 Windows x64 便携包](https://github.com/lift-897/PBS-R27/releases/download/v0.7.0-beta.1/PBS_R27_Beta_x64.zip) · [给本机 AI 的安装单](https://github.com/lift-897/PBS-R27/releases/download/v0.7.0-beta.1/PBS_R27_AI_Setup.pdf) · [图文手册](docs/README.md) · [版本与校验值](https://github.com/lift-897/PBS-R27/releases/tag/v0.7.0-beta.1)
+[下载 0.7.0 Windows x64 便携包](https://github.com/lift-897/PBS-R27/releases/download/v0.7.0-beta.1/PBS_R27_Beta_x64.zip) · [给本机 AI 的安装单](https://github.com/lift-897/PBS-R27/releases/download/v0.7.0-beta.1/PBS_R27_AI_Setup.pdf) · [图文手册](docs/README.md) · [版本与校验值](https://github.com/lift-897/PBS-R27/releases/tag/v0.7.0-beta.1)
+
+## 0.7.1 · 空间管理
+
+在首页或任务工具栏打开 **空间管理**。查看每个桌面任务的占用、可清缓存和工作盘余量。选择任务后核对清单，再执行清理或归档。操作演示见[手册第 24 页](docs/README.md#p24)。
+
+![两个示例任务的空间占用、可清缓存和新任务位置](docs/images/071-storage.png)
+
+- **一键清理** 只移除已关闭任务的可再生排盘和预览文件。保留原图、分析网格、镂空结果、设置和导出文件。未勾选时，确认页列出当前列表中的可处理任务。
+- **归档去重** 先扫描内容，确认后仅将同一工作区内的相同导入模型归档到共享库。旧版无法打开归档。打开归档或批量恢复时，需要在原盘重建独立副本。操作过程中不要移动工作区。
+- **更改目录** 用于今后的桌面任务和从 AI 接收的副本。旧任务仍可原地打开。AI 独立会话、程序设置和导出目录不会随之转移。备份时请保留本机数据目录和所有工作区的完整内容。
 
 ## 0.7 新功能 · 选机型，让 AI 帮忙排盘
 

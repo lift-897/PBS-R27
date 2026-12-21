@@ -1,7 +1,7 @@
 """Single-user local beta. Jobs contain private working copies. Do not run a public server."""
 from pathlib import Path
 import zipfile, json, os, time, re, secrets, traceback, shutil, hashlib, threading, sys, datetime, math
-import importer,layout,machines,catalog_profiles
+import importer,layout,machines,catalog_profiles,storage
 from branding import DISPLAY_NAME
 ROOT=Path(__file__).resolve().parent
 DATA=Path(os.getenv('SWPRINT_DATA') or Path(os.environ['LOCALAPPDATA'])/'SWPrintStudio')
@@ -103,6 +103,7 @@ class Engine:
   self.cut_base={}
   self.review=self.pending_print=None
   self._picker=None
+  self._lease=self._pack_plan=self.storage=None
  def progress(self,m):
   self.status['msg']=str(m)
  def diameter(self,m):
@@ -153,12 +154,7 @@ class Engine:
               comp=float(cfg.get('xy_hole_compensation',0)),circle=cfg.get('enable_circle_compensation')=='1',
               level='slice' if legacy else 'project',reason='上机前须核对本机预设与实机。' if legacy else catalog_profiles.project_reason(m,d))
  def history(self):
-  rows=[]
-  for p in sorted(self.jobs.glob('*/job.json'),key=lambda p:p.stat().st_mtime,reverse=True)[:15]:
-   try:
-    m=read(p);rows.append(dict(key=p.parent.name,name=m['name'],time=time.strftime('%m-%d %H:%M',time.localtime(p.stat().st_mtime)),count=len(m['parts'])))
-   except Exception:continue
-  return rows
+  return storage.history(self)
  def state(self):
   import ai_bridge
   studio=self.pref.get('studio')
@@ -178,7 +174,7 @@ class Engine:
     materials=self.material_catalog(m,opt['nozzle'],opt.get('diameter',.4))
    except (OSError,ValueError,TypeError,KeyError,IndexError) as exc:
     issue=str(exc)[:160]
-  return dict(job=self.p,plates=self.plates,result=self.result,toolResult=self.tool_result,history=self.history(),sw=self.sw,pref=self.pref,profiles=profiles,
+  return dict(storage=self.storage,job=self.p,plates=self.plates,result=self.result,toolResult=self.tool_result,history=self.history(),sw=self.sw,pref=self.pref,profiles=profiles,
               machines=devices,ai=ai_bridge.state(self),materials=materials,materialIssue=issue,mass=self.mass)
  def reset_layout(self):
   self.items=None;self.plates=None;self.result=None;self.originals={};self.mass=None
@@ -190,10 +186,11 @@ class Engine:
   for pt in p['parts']:
    require(re.fullmatch('[a-zA-Z0-9_-]+',pt['id']),'零件标识无效')
    pt.update(selected=pt['state']=='print',infill=default_fill,support='inherit',orientation='auto')
+  self._lease=storage._pin(self.jobs.parent.resolve(),task.name)
   self.p=p;self.task=task;self.reset_layout()
   self.analyze([pt for pt in p['parts'] if pt['selected'] and pt.get('path')])
  def load(self,source,name):
-  task=self.jobs/newname();task.mkdir()
+  task=storage.destination(self)/newname();task.mkdir()
   q=importer.scan(source,task,self.progress)
   require(q.get('parts') or q.get('roots'),'未找到可导入文件')
   q.update(name=name,key=task.name,settings=base_config())
@@ -583,6 +580,9 @@ class Engine:
   if stats and all(s.get('mass') for s in stats):self.mass=weighing.combine(self,[s['mass'] for s in stats])
   if mode=='project':self.p['lastOutput']=str(folder)
  def action(self,op,d):
+  self.storage=None
+  if op=='storage':return storage.action(self,d)
+  self._pack_plan=None
   import safety
   if op not in ('export','releasePrint'):safety.clear(self)
   self.tool_result=None
@@ -610,29 +610,30 @@ class Engine:
   elif op=='import':
    path=Path(d['path']).resolve()
    require(path.exists(),'找不到导入文件')
-   if path.is_dir():require(not self.jobs.resolve().is_relative_to(path),'请单独选择模型文件夹')
+   storage.check_import(self,path)
    self.load(path,path.stem)
   elif op=='open':
-   key=d['which'];require(re.fullmatch(r'[\da-f-]+',key),'项目编号错误')
-   task=safe(self.jobs,self.jobs/key);p=read(task/'job.json')
-   require(p['key']==key,'项目已失效')
-   opt=p['settings'];opt.setdefault('diameter',.4);machines.validate(opt['machine'],opt['nozzle'],opt['diameter'])
-   if not p.get('recommendedFaceDefault'):
-    # Earlier jobs used Z for every untouched part. Keep explicit non-Z axes
-    # and all per-copy poses; a newly chosen Z must survive the next reopen.
+   key=d['which']
+   with storage.visit(self,key) as task:
+    p=read(task/'job.json')
+    require(p['key']==key,'项目已失效')
+    opt=p['settings'];opt.setdefault('diameter',.4);machines.validate(opt['machine'],opt['nozzle'],opt['diameter'])
+    if not p.get('recommendedFaceDefault'):
+     # Earlier jobs used Z for every untouched part. Keep explicit non-Z axes
+     # and all per-copy poses; a newly chosen Z must survive the next reopen.
+     for pt in p['parts']:
+      if pt.get('orientation','Z')=='Z':pt['orientation']='auto'
+     p['recommendedFaceDefault']=True
+    if any('material_source' not in item for item in p['parts']):importer.enrich(task,p['parts'])
+    import recovery
     for pt in p['parts']:
-     if pt.get('orientation','Z')=='Z':pt['orientation']='auto'
-    p['recommendedFaceDefault']=True
-   if any('material_source' not in item for item in p['parts']):importer.enrich(task,p['parts'])
-   import recovery
-   for pt in p['parts']:
-    if pt.get('error'):recovery.mark(pt,pt['error'])
-   self.p=p;self.task=task;self.reset_layout()
-   self.analyze([pt for pt in p['parts'] if pt.get('geo') and pt.get('path') and not pt.get('error')])
+     if pt.get('error'):recovery.mark(pt,pt['error'])
+    self.p=p;self.task=task;self.reset_layout()
+    self.analyze([pt for pt in p['parts'] if pt.get('geo') and pt.get('path') and not pt.get('error')])
   elif op=='home':
    # Keep the active job available if writing the history entry fails.
    self.persist()
-   self.p=None;self.task=None;self.reset_layout()
+   self.p=None;self.task=None;self._lease=None;self.reset_layout()
   elif op=='native':
    root=d['root'];require(root in self.p['roots'] and d.get('trust'),'请确认可信的总装文件')
    sub=importer.native(self.task,root,self.progress)
@@ -691,6 +692,7 @@ class Engine:
   elif op in ('out','studio'):
    f=Path(d['path']).resolve()
    require(f.is_dir() if op=='out' else (f.is_file() and f.name.lower()=='bambu-studio.exe'),'请选择有效的输出目录或 Bambu Studio 程序')
+   require(not storage.internal(self,f),'请在任务工作区之外选择路径。')
    self.pref[op]=str(f);save(self.db,self.pref)
   else:raise ValueError('不支持的操作')
  def start(self,op,d):
@@ -700,7 +702,7 @@ class Engine:
   def run():
    try:
     self.action(op,d)
-    if op not in ('risk','cutPreview','safety','cancelPrint') and not (op=='open' and d.get('startup')):self.persist()
+    if op not in ('storage','risk','cutPreview','safety','cancelPrint') and not (op=='open' and d.get('startup')):self.persist()
    except Exception as e:
     self.status['error']=str(e)[:450] or '处理失败，请查看日志'
     with (DATA/'studio.log').open('a',encoding='utf8') as log:traceback.print_exc(file=log)

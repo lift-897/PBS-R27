@@ -1,4 +1,4 @@
-# 在 Windows x64 上从源码构建 PBS R27 0.7.0 beta.1
+# 在 Windows x64 上从源码构建 PBS R27 0.7.1 beta.1
 
 在源代码根目录打开 PowerShell 5.1 或 7。三个模式互相独立，选择符合目的的一项即可。脚本只把依赖安装到仓库内的虚拟环境，不修改系统 Python。
 
@@ -98,7 +98,11 @@ $pbs = Join-Path $appDir 'skills\pbs-r27\scripts\pbs.ps1'
 
 两个测试脚本应正常退出。核对被拒绝的未授权读取、失效版本、修改后的模板和 GUI 副本交接。再用打包脚本查询机型并排盘，检查每次调用只返回所需 JSON。实机确认和上机文件不属于命令行或 MCP 能力。客户端设置见 [AI-SETUP.md](AI-SETUP.md)。
 
-## 准备 v0.7.0-beta.1 附件
+## 空间管理回归
+
+在项目根目录分别执行 `python -B src/test_storage.py` 和 `python -B src/test_packstore.py`。两项使用临时目录，不读写真实任务。用两个相同示例验证按内容去重、独立恢复及清理范围。测试工作盘断开、原始文件变化、空间不足和归档中断时，务必使用测试副本。
+
+## 准备 v0.7.1-beta.1 附件
 
 | 内容 | 文件 |
 | --- | --- |

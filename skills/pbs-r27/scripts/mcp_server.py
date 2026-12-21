@@ -17,7 +17,7 @@ import sys
 VERSION = "2026-07-28"
 LEGACY = ("2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05")
 PREFIX = "io.modelcontextprotocol/"
-INFO = {"name":"pbs-r27", "version":"0.7.0"}
+INFO = {"name":"pbs-r27", "version":"0.7.1"}
 CAPABILITIES = {"tools":{"listChanged":False}}
 SCRIPT = Path(__file__).with_name("pbs.py")
 MAX_LINE = 131072

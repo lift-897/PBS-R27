@@ -91,7 +91,8 @@ def _local(path):
 def valid_root(base, value):
     folder = _local(value)
     require(folder.is_dir() and folder != Path(folder.anchor), "请选择专用模型目录，不能授权整盘。")
-    private = [base, HOME] + [Path(os.environ[k]) for k in
+    import storage
+    private = [base, HOME, *storage.private_roots(base)] + [Path(os.environ[k]) for k in
         ("WINDIR","ProgramFiles","ProgramFiles(x86)","LOCALAPPDATA","APPDATA","PROGRAMDATA") if k in os.environ]
     require(not Path.home().resolve().is_relative_to(folder) and not any(
         folder.is_relative_to(p.resolve()) or p.resolve().is_relative_to(folder) for p in private),
@@ -292,8 +293,10 @@ def _open(app,base,ident):
         require(machine in machines.MODELS, "机型已失效。")
         require(job["key"]==idx["key"],"任务标识不一致。")
         key=engine.newname()
-        target=app.jobs/key
-        with tempfile.TemporaryDirectory(dir=app.jobs) as tmp:
+        import storage
+        parent=storage.destination(app)
+        target=parent/key
+        with tempfile.TemporaryDirectory(dir=parent) as tmp:
             stage=Path(tmp)
             data=_copy_job(file.parent,job,stage)
             data["key"]=key
@@ -311,7 +314,7 @@ def _open(app,base,ident):
         other.profile(machine)
         if app.p:
             app.persist()
-        app.p,app.task=other.p,other.task
+        app.p,app.task,app._lease=other.p,other.task,other._lease
         app.reset_layout()
         app.pending_cut=None
         app.tool_result=dict(id=ident,key=key)
@@ -320,7 +323,8 @@ def _open(app,base,ident):
 def action(app,op,d):
     base=access_base(app)
     if op in ("aiAllow","aiRemove"):
-        with exclusive(base):
+        import storage
+        with storage._exclusive(base), exclusive(base):
             entries=roots(base)
             if op=="aiAllow":
                 path=str(valid_root(base,d.get("path")))

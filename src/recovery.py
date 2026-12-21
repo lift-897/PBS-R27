@@ -3,6 +3,7 @@ from pathlib import Path
 import json
 import math
 import os
+import storage
 import re
 import secrets
 import shutil
@@ -231,7 +232,7 @@ def _launch(app, files):
     if not exe.is_absolute() or exe.name.lower()!='bambu-studio.exe' or not exe.is_file():
         return False, '未找到 Bambu Studio，请在设置中指定程序，或从副本目录手动导入。'
     exe = exe.resolve()
-    if exe.name.lower() != 'bambu-studio.exe' or exe.is_relative_to(app.jobs.resolve()):
+    if exe.name.lower() != 'bambu-studio.exe' or storage.internal(app,exe):
         return False, '请在设置中选择已安装的 Bambu Studio，不能使用任务内的可执行文件。'
     args = [str(exe), *map(str, files)]
     if len(subprocess.list2cmdline(args).encode('utf-16-le')) >= 65000:
@@ -261,7 +262,7 @@ def handoff(app, data):
         app.convert_pending(retry)
     attempts = {p['id']:p for p in retry}
     root = Path(app.pref['out']).resolve()
-    if root.is_relative_to(app.jobs.resolve()):
+    if storage.internal(app,root):
         raise ValueError('请将输出目录设在任务副本以外。')
     out = root / ('待手动_Bambu_'+newname())
     created = False

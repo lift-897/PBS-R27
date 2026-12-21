@@ -15,7 +15,7 @@ using Microsoft.Web.WebView2.WinForms;
 [assembly: System.Reflection.AssemblyTitle(SWPrintStudio.Program.Product)]
 [assembly: System.Reflection.AssemblyProduct(SWPrintStudio.Program.Product)]
 [assembly: System.Reflection.AssemblyDescription("Print Bridge for SOLIDWORKS")]
-[assembly: System.Reflection.AssemblyFileVersion("0.7.0.0")]
+[assembly: System.Reflection.AssemblyFileVersion("0.7.1.0")]
 
 namespace SWPrintStudio
 {
@@ -318,7 +318,7 @@ namespace SWPrintStudio
                     else if (command.StartsWith("pick:",StringComparison.Ordinal))
                     {
                         string key=command.Substring(5);
-                        if (!Regex.IsMatch(key,"^(import|folder|template|out|studio|aiAllow)$")) return;
+                        if (!Regex.IsMatch(key,"^(import|folder|template|out|studio|aiAllow|cache)$")) return;
                         string path=Pick(key);
                         if (String.IsNullOrEmpty(path)) return;
                         web.CoreWebView2.PostWebMessageAsJson("{\"pick\":"+JsonString(key)+",\"path\":"+JsonString(path)+"}");
@@ -335,11 +335,11 @@ namespace SWPrintStudio
 
         string Pick(string key)
         {
-            if (key=="folder" || key=="out" || key=="aiAllow")
+            if (key=="folder" || key=="out" || key=="aiAllow" || key=="cache")
             {
                 using (var d=new FolderBrowserDialog()) {
-                    d.Description=key=="aiAllow" ? "选择允许 AI 访问的本地模型目录" : key=="out" ? "选择打印工程的输出目录" : "选择包含模型和装配资料的工程文件夹";
-                    d.ShowNewFolderButton=key=="out";
+                    d.Description=key=="cache" ? "为新任务选择位置，将自动创建 PBS R27 工作区 子目录" : key=="aiAllow" ? "选择允许 AI 访问的本地模型目录" : key=="out" ? "选择打印工程的输出目录" : "选择包含模型和装配资料的工程文件夹";
+                    d.ShowNewFolderButton=key=="out" || key=="cache";
                     if (key=="out" && outputRoot!=null) d.SelectedPath=outputRoot;
                     if (d.ShowDialog(this)!=DialogResult.OK) return null;
                     if (key=="out") outputRoot=d.SelectedPath;

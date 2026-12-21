@@ -77,7 +77,7 @@ function prefs(){
  (legacy?'<small>仅导入可信的 Bambu Studio 全局工程设置和第一种耗材。忽略旧模型、对象覆盖和排布。支持 0.4 mm 标准范围、按层打印。</small>':'')+
  (pr.level!=='slice'?note(eligibility(machine,d).reason):'')+
  (job?'<div class="fields">'+label('填充图案','pattern',patterns,job.settings.pattern)+range('最小间距 mm','gap',job.settings.gap,10,45)+range('材料单价 元/kg','price',job.settings.price,0,99999)+'</div><label class="nestControl"><input type="checkbox" id="enableNest" '+(job.settings.nest===false?'':'checked')+'> 利用通孔和开口区域套排小件</label><small>校验整个零件的垂直投影，保留最小间距。请在切片后复核支撑和 Brim。</small>':'')+
- '<div class="line"></div><div class="row"><b>输出目录</b><div class="value">'+esc(p.out)+'</div>'+btn('pickout','选择')+'</div><div class="row"><b>切片程序</b><div class="value">'+esc(p.studio||'未找到，请指定 bambu-studio.exe')+'</div>'+btn('pickapp','选择')+'</div><small>每次导出创建独立文件夹。任务副本保存在本机 %LOCALAPPDATA%\\SWPrintStudio\\jobs。请定期清理不再使用的任务。</small>',
+ '<div class="line"></div><div class="row"><b>输出目录</b><div class="value">'+esc(p.out)+'</div>'+btn('pickout','选择')+'</div><div class="row"><b>切片程序</b><div class="value">'+esc(p.studio||'未找到，请指定 bambu-studio.exe')+'</div>'+btn('pickapp','选择')+'</div><small>每次导出创建独立文件夹。新建任务的保存位置和缓存清理请到顶部「空间管理」查看。</small>',
  job?'保存设置':'完成',()=>{if(!job)return;for(let k of ['gap','price'])if(!$(k).value||!$(k).checkValidity()){$(k).reportValidity();return false}
  Object.assign(job.settings,{nest:$('enableNest').checked,pattern:$('pattern').value,gap:+$('gap').value,price:+$('price').value});changed();run('save')});
  if(job&&geometry){$('pattern').parentNode.hidden=$('price').parentNode.hidden=true}
@@ -95,12 +95,12 @@ function openDir(s){if(host)host.postMessage('show:'+s);else prompt('输出目�
 function pick(type){
  if(locked)return;
  if(type==='template'&&!confirm('只导入自己确认可信的工程。3MF 可包含自定义打印机指令，导入后会替换本机此机型的模板。继续？'))return;
- if(type!=='aiAllow')$('dialog').close();
+ if(type!=='aiAllow'&&type!=='cache')$('dialog').close();
  if(host)host.postMessage('pick:'+type)
  else if(['import','template'].includes(type)){let f=$('filepick');f.value='';f.accept=type==='import'?'.zip,.stp,.step,.stl,.sldprt':'.3mf';f.onchange=()=>f.files[0]&&upload(f.files[0],type);f.click()}
  else{let p=prompt('输入本机绝对路径');if(p)onPath(type,p)}
 }
-function onPath(type,path){if(!path)return;if(type==='aiAllow')return confirmFolder(path);run(type==='folder'?'import':type,{path,machine:job?.settings.machine||'H2D',trust:true})}
+function onPath(type,path){if(!path)return;if(type==='aiAllow')return confirmFolder(path);if(type==='cache')return confirmStoragePath(path);run(type==='folder'?'import':type,{path,machine:job?.settings.machine||'H2D',trust:true})}
 async function upload(file,type='import'){
  if(locked)return;
  if(type==='import'&&!/\.(zip|step|stp|sldprt|stl)$/i.test(file.name))return msg('请拖入一个 ZIP、SLDPRT、STEP 或 STL')

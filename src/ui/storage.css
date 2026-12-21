@@ -1,0 +1,104 @@
+/* Storage and history. The list is the only scrolling region in the main dialog. */
+.historyTitle{display:flex;align-items:center;justify-content:space-between}
+.historyTitle .flat{padding:0 3px;font-size:13px}
+.archiveBadge{flex:none;color:#a6e2ff;background:#1d3745;font-size:12px;padding:2px 7px;border-radius:5px}
+#dialog:has(.storageHub){width:min(952px,96vw);max-height:95vh}
+#modal:has(.storageHub){display:flex;flex-direction:column;max-height:calc(95vh - 3px);padding:18px 24px}
+#modal:has(.storageHub)>.row:first-child{margin:0 0 12px}
+.storageHub{height:clamp(434px,calc(273px + var(--space-rows) * 51px),628px);min-height:0;display:flex;flex-direction:column;font-size:13px;font-variant-numeric:tabular-nums}
+.spaceOverview{display:grid;grid-template-columns:minmax(0,1.1fr) minmax(0,1fr);border:1px solid var(--line);background:var(--input);border-radius:10px;align-items:center}
+.spaceStats,.spaceLocation{margin:13px 0;padding:0 18px}
+.spaceHeadline,.spaceLegend,.spaceLocation>div:last-child,.spaceActions,.spaceFooter{display:flex;align-items:center;gap:10px}
+.spaceHeadline,.spaceLegend{justify-content:space-between}
+.spaceHeadline{color:var(--secondary);font-weight:600}
+.spaceHeadline b{color:var(--ink);font-size:21px;line-height:1.25;letter-spacing:.01em}
+.spaceTrack{height:8px;display:flex;overflow:hidden;border-radius:5px;margin:13px 0 11px;background:var(--line)}
+.spaceLegend{font-size:12px;color:var(--faint)}
+.spaceLegend span{white-space:nowrap}
+.spaceLegend b{color:var(--secondary);font-weight:500}
+.spaceLegend i{display:inline-block;width:7px;height:7px;margin-right:6px;border-radius:50%}
+.spaceTrack i:first-child,.spaceLegend span:first-child i{background:#7eb6d5}
+.spaceTrack i:nth-child(2),.spaceLegend span:nth-child(2) i{background:#b4a3ed}
+.spaceTrack i:last-child,.spaceLegend span:last-child i{background:var(--primary)}
+.spaceLocation{border-left:1px solid var(--line)}
+.spaceLocation .spacePath{margin:5px 0 7px;color:var(--secondary);font-size:12px;user-select:text}
+.spaceLocation button{padding:3px 9px}
+.spaceActions{margin:14px 0 9px}
+.spaceActions h3{margin-right:auto}
+.spaceActions h3 small{font-weight:500;margin-left:4px}
+.spaceActions input{width:200px;padding:6px 10px;font-size:13px}
+.spaceList{flex:1;min-height:120px;display:flex;flex-direction:column}
+.spaceGrid{display:grid;grid-template-columns:20px minmax(0,1fr) 72px 130px 95px 80px 80px;gap:11px;padding:7px 8px;align-items:center}
+.spaceGrid>*{min-width:0}
+.spaceGrid input{margin:2px}
+.spaceGrid input:disabled{cursor:default}
+.spaceGrid>*:nth-child(5),.spaceGrid>*:nth-child(6){text-align:right}
+.spaceGrid .flat{padding:4px 2px}
+.spaceLabels{background:var(--raised);border-radius:6px 6px 0 0;color:var(--secondary);scrollbar-gutter:stable;overflow-y:auto}
+#modal .spaceLabels button{background:none;border:none;padding:0;color:var(--secondary);font-size:12px;text-align:inherit}
+#modal .spaceLabels button[aria-pressed=true],#modal .spaceLabels button:hover{color:var(--accent)}
+#modal .spaceLabels button[data-sort=time]{text-align:left}
+#modal .spaceLabels button[data-sort=size]{text-align:right}
+.spaceLabels button[data-sort=time],.spaceLabels>span{font-size:12px}
+#spaceRows{scrollbar-gutter:stable}
+#spaceRows button:focus-visible{outline-offset:-2px}
+.spaceItem{border-bottom:1px solid var(--line)}
+.spaceItem:hover{background:var(--bar)}
+.spaceItem:has(input:checked){background:var(--selected)}
+.spaceItem label{line-height:1.4}
+.spaceItem input:enabled+label{cursor:pointer}
+.spaceItem .cut{display:block}
+.spaceItem b{font-weight:600}
+.spaceItem time{color:var(--faint);font-size:12px}
+.spaceItem .spaceState{justify-self:start;color:var(--secondary);font-size:12px}
+.spaceItem .spaceState.skip{color:var(--warn)}
+.spaceItem .archiveBadge{color:#a6e2ff}
+#modal .spaceItem button:disabled{background:transparent;border-color:transparent;color:var(--disabled)}
+.spaceEmpty{color:var(--faint);padding:30px 15px;text-align:center}
+.spaceFooter{border-top:1px solid var(--line);padding-top:15px}
+.spaceFooter button{white-space:nowrap}
+#spaceScope{margin-right:auto}
+#spaceScope small{display:block}
+.spaceResult,.spaceWarnings,.spaceDestination{font-size:12.5px;border-radius:7px;margin-top:8px;max-height:70px;overflow:auto;flex:none;overflow-wrap:anywhere;padding:7px 10px}
+.spaceResult,.spaceDestination{color:var(--accent);background:var(--tint)}
+.spacePotential{color:var(--accent)}
+.spaceWarnings{color:var(--warn);background:var(--warning-bg)}
+.spaceConfirm h3{color:var(--accent);font-size:17px;margin:15px 0 0}
+.spaceConfirmList{padding:0;margin:12px 0 0;max-height:40vh;overflow-y:auto;border-block:1px solid var(--line)}
+.spaceConfirmList li{padding:10px 10px 10px 1px;font-size:13px;display:flex;align-items:center;justify-content:space-between;gap:12px}
+.spaceConfirmList li+li{border-top:1px solid var(--line)}
+.spaceConfirmList li b{overflow-wrap:anywhere}
+.spaceConfirmList li span{flex:none;color:var(--secondary);font-variant-numeric:tabular-nums}
+.spaceConfirmList li small{display:block}
+@media(max-height:790px),(max-width:980px){
+ #modal:has(.storageHub){padding:12px 17px}
+ #modal:has(.storageHub)>.row:first-child{margin-bottom:8px}
+ .spaceStats,.spaceLocation{margin:9px 0;padding:0 12px}
+ .spaceLocation .spacePath{margin:3px 0}
+ .spaceActions{margin:8px 0 6px}
+ .spaceFooter{padding-top:9px}
+ .spaceGrid{gap:7px;padding-block:5px}
+ .spaceItem .cut{line-height:1.45}
+}
+@media(max-width:1050px){
+ header .right{gap:5px}
+ header .right button{padding-inline:9px}
+ .brand small{display:none}
+}
+@media(max-width:910px){
+ header .right button{padding-inline:7px}
+ header .right svg{display:none}
+ .spaceGrid{grid-template-columns:18px minmax(0,1fr) 60px 111px 75px 75px 74px}
+ .spaceLegend{gap:5px}
+ .spaceLegend b{display:block;padding-left:13px}
+}
+@media(max-width:760px){
+ .spaceGrid{grid-template-columns:18px minmax(0,1fr) 58px 73px 68px 65px 74px}
+ .spaceStats,.spaceLocation{padding:0 8px}
+ .spaceLocation .spaceHeadline small{font-size:11px}
+ .spaceFooter{flex-wrap:wrap;gap:6px}
+ .spaceFooter button{padding-inline:6px}
+ .spaceHeadline b{font-size:17px}
+ .spaceItem time{line-height:1.2}
+ .spaceItem{font-size:12px}
+}
