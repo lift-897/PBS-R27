@@ -1,4 +1,4 @@
-"""Offline PBS R27 0.4.0 setup check. Run with runtime/python.exe -I -B probe.py."""
+"""Offline PBS R27 0.5.0 setup check. Run with runtime/python.exe -I -B probe.py."""
 from collections import Counter
 from contextlib import redirect_stdout
 import json
@@ -64,7 +64,7 @@ def check(data, result):
 
     # Exercise the new geometry path only on the isolated sample copy.
     key, pid = studio.p["key"], parts[0]["id"]
-    studio.action("cutPreview", dict(key=key, id=pid, config=dict(shapes=["hexagon"])))
+    studio.action("cutPreview", dict(key=key, id=pid, config=dict(shapes=["hexagon"], strength="balanced")))
     draft = studio.tool_result
     require(draft["report"]["count"] > 0 and not parts[0].get("cut"), "镂空预览失败")
     studio.action("cutApply", dict(key=key, id=pid, token=draft["token"]))

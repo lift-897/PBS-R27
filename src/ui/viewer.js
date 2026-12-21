@@ -183,7 +183,8 @@ window.ModelView=class ModelView {
       if(this.faceMode&&this.mode==='part'){
         const key=this.pickFace(...local(e));
         this.hoverFace(key);this.overlay.style.cursor=key?'pointer':'grab';
-      }else this.overlay.style.cursor=this.mode==='bed'||this.pick(...local(e))?'pointer':'grab';
+      }else if(this.onSurface)this.overlay.style.cursor='crosshair';
+      else this.overlay.style.cursor=this.mode==='bed'||this.pick(...local(e))?'pointer':'grab';
     });
     this.overlay.addEventListener('pointerup',e=>{
       const [x,y]=local(e);
@@ -191,6 +192,9 @@ window.ModelView=class ModelView {
         if(this.mode==='bed'){
           const id=this.pickItem(x,y);
           if(id)this.selectItem(id);
+        }else if(this.onSurface){
+          const hit=this.surfaceHit(x,y);
+          if(hit)this.onSurface(hit);
         }else if(this.faceMode){
           const key=this.pickFace(x,y);
           if(key){this.faceSelected=key;this.queue();this.onFace?.(key)}
@@ -242,7 +246,7 @@ window.ModelView=class ModelView {
     if(next===this.hovered)return;
     this.hovered=next;this.queue();
   }
-  pickFace(x,y){
+  surfaceHit(x,y){
     const obj=this.items[0]?.obj;
     if(this.mode!=='part'||!obj||!this.W||!this.H)return null;
     this.camera.updateMatrixWorld();obj.updateMatrixWorld(true);
@@ -250,7 +254,11 @@ window.ModelView=class ModelView {
     ray.setFromCamera(new T.Vector2(x*2/this.W-1,1-y*2/this.H),this.camera);
     const hit=ray.intersectObject(obj,false)[0];
     // The triangle normal is in the original, unrotated mesh coordinates.
-    return hit?.face?normalKey(hit.face.normal):null;
+    return hit?.face?{point:obj.worldToLocal(hit.point.clone()).toArray(),normal:hit.face.normal.toArray()}:null;
+  }
+  pickFace(x,y){
+    const hit=this.surfaceHit(x,y);
+    return hit?normalKey(new V(...hit.normal)):null;
   }
   setDown(key){
     if(!validFace(key))key='-Z';

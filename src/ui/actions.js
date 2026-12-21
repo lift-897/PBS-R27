@@ -59,12 +59,13 @@ function native(){
 function batch(){
  let pp=picked(),ct=pp.filter(p=>p.geo).length,hs=pp.flatMap(p=>p.geo?.holes||[]),pr=state.profiles[job.settings.machine]
  if(!pp.length)return msg('还没有勾选零件')
- modal('批量设置 · 已选 '+pp.length+' 款','<div class="fields"><label>填充密度 %<input id="bf" type="number" placeholder="保持各件设置" min="0" max="100"></label>'+label('支撑','bs',{keep:'保持各件设置',...support},'keep')+label('放置朝向','bo',{keep:'保持各件设置',...faces},'keep')+label('孔径补偿','bh',{keep:'保持当前数值',accept:'采用建议，保留手动孔径',clear:'清除补偿'},'keep')+'</div>'+note('已分析 '+ct+' / '+pp.length+' 款，共 '+hs.length+' 段孔特征（每款计一次）。普通孔通常按直径增加 0.40 mm，预孔建议 +0.30 mm。螺纹、轴承和过盈孔请逐个复核。')+note('只更改已勾选项。清除补偿会同时清除手动孔径。模板默认填充 '+pr.infill+'%，擦料塔及其余工艺保持模板设置。',false),'应用设置',()=>{
+ modal('批量设置 · 已选 '+pp.length+' 款','<div class="fields"><label>填充密度 %<input id="bf" type="number" placeholder="保持各件设置" min="0" max="100"></label>'+label('支撑','bs',{keep:'保持各件设置',...support},'keep')+label('放置朝向','bo',{keep:'保持各件设置',...faces},'keep')+label('孔径补偿','bh',{keep:'保持当前数值',accept:'采用建议，保留手动孔径',clear:'清除补偿'},'keep')+'</div>'+filletChoice(null,roundedSuggestions(hs))+note('已分析 '+ct+' / '+pp.length+' 款，共 '+hs.length+' 段孔特征（每款计一次）。普通孔通常按直径增加 0.40 mm，预孔建议 +0.30 mm。螺纹、轴承和过盈孔请逐个复核。')+note('只更改已勾选项。清除补偿会同时清除手动孔径。模板默认填充 '+pr.infill+'%，擦料塔及其余工艺保持模板设置。',false),'应用设置',()=>{
   let x=$('bf');if(!x.checkValidity()){x.reportValidity();return false}
   if($('bh').value==='accept'&&ct!==pp.length){alert('请先分析所有已选件。');return false}
   for(let p of pp){if(x.value!=='')p.infill=+x.value;if($('bs').value!=='keep')p.support=$('bs').value;if($('bo').value!=='keep'){p.orientation=$('bo').value;p.poses={};p.resetposes=true}}
-  if($('bh').value!=='keep')applyHoles(pp,$('bh').value==='accept');changed();drawInspector();drawList();renderScene()
+  if($('bh').value!=='keep')applyHoles(pp,$('bh').value==='accept',$('keepRim')?.checked!==false);changed();drawInspector();drawList();renderScene()
  })
+ if($('roundChoice')){const update=()=>$('roundChoice').hidden=$('bh').value!=='accept';$('bh').onchange=update;update()}
 }
 function prefs(){
  const machine=job?.settings.machine||'H2D',p=state.pref,pr=state.profiles[machine];

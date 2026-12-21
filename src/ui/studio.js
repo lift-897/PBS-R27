@@ -7,7 +7,7 @@ const cutURL=c=>'cut/'+encodeURIComponent(c.key)+'/'+encodeURIComponent(c.token)
 function currentCut(p){
  const c=p?.cut;
  if(!c||c.signature!==p.signature||!p.geo)return null;
- const edits=p.geo.holes.filter(h=>h.delta||h.target!=null).map(h=>[h.id,h.delta||0,h.target??null]);
+ const edits=p.geo.holes.filter(h=>h.delta||h.target!=null).map(h=>[h.id,h.delta||0,h.target??null,...(h.fillets?.length&&h.keepFillet===false?[false]:[])]);
  return JSON.stringify(c.edits)===JSON.stringify(edits)?c:null
 }
 function repairButtons(p){
@@ -44,7 +44,7 @@ function refreshReviews(){
  const p=part,hasError=p&&failureOf(p),tools=$('exceptionTools'),active=currentCut(p);
  $('cutTool').disabled=!p||(!p.cut&&(!p.geo||!!p.error));
  $('cutTool').textContent=p?.cut?'修改镂空':'一键镂空';
- $('cutTool').title=p?.geo?'设置图形、圆角和间距，先预览再应用':'请先分析 STEP 或原生零件';
+ $('cutTool').title=p?.geo?'设置图形、圆角和间距，先预览再应用':'请先分析 STEP、STL 或原生零件';
  tools.hidden=!hasError;
  tools.innerHTML=hasError?repairButtons(p):'';
  if(hasError)bindRepairs(tools,false);
@@ -127,103 +127,6 @@ const glyphs={
  hexagon:'<path d="M11 4H25L32 16L25 28H11L4 16Z"/>',
  triangle:'<path d="M18 3 33 28H3Z"/>'
 };
-function openCut(){
- const p=part;
- if(locked||!p)return;
- if(!p.geo||p.error||!/\.(step|stp)$/i.test(p.path||'')){
-  modal('需要单实体板件',note('请先分析单实体 STEP 或转换后的 SOLIDWORKS 零件。网格不能可靠辨别隐蔽槽和内腔，暂不自动镂空。'));return
- }
- const old=p.cut?.report?.config,chosen=old?.shapes||['hexagon'];
- const configInput=(id,title,min)=>'<label>'+title+'<input id="'+id+'" type="number" min="'+min+'" step="any" inputmode="decimal" placeholder="自动" value="'+esc(old?.[id]??'')+'"></label>';
- const picker=Object.entries(shapes).map(([key,label])=>'<label class="cutChoice"><input type="checkbox" name="pattern" value="'+key+'" '+(chosen.includes(key)?'checked':'')+'><svg viewBox="0 0 36 32" aria-hidden="true">'+glyphs[key]+'</svg>'+label+'</label>').join('');
- modal('一键镂空',
-  '<div class="cutPart cut">'+esc(p.name)+' · 同款 '+p.qty+' 件</div>'+
-  '<div class="cutBody"><div class="cutOptions"><fieldset id="cutInputs">'+
-  '<h3>图形 <small>可多选，交替排布</small></h3><div class="patternGrid">'+picker+'</div>'+
-  '<div class="row"><h3>尺寸 <small>mm</small></h3><button class="flat right" id="autoCut">恢复自动推荐</button></div>'+
-  '<div class="cutDims">'+configInput('margin','最小留边',1.2)+configInput('gap','最小净距',1.2)+configInput('size','图形长径',2.4)+'</div>'+
-  '<small>留空自动搜索。长槽与椭圆长宽比 2∶1，外沿、原孔和内部特征均需留边。</small>'+
-  '<div id="fillets"><div class="row"><h3>圆角</h3><select class="right" id="cornerMode" aria-label="圆角模式"><option value="auto">一键圆角</option><option value="manual">分别指定半径</option><option value="off">不倒圆角</option></select></div>'+
-  '<div id="radii" class="cutDims">'+radiused.map(k=>'<label id="radRow'+k+'">'+shapes[k]+' R<input type="number" step="any" min="0" placeholder="自动" id="rad'+k+'" value="'+esc(old?.fillet?.[k]??'')+'"></label>').join('')+'</div></div></fieldset>'+
-  '<button class="soft" id="computeCut">计算推荐并预览</button>'+
-  '<div id="cutSummary" aria-live="polite"></div></div>'+
-  '<div class="cutCanvas"><div id="cutScene"></div><div class="row"><span id="cutLabel">原始模型</span><button class="right" id="cutReset">复位</button><button id="cutTop">俯视</button></div><small>拖动旋转 · 滚轮缩放</small></div></div>'+
-  '<div id="cutWarning" class="note warn">仅适用于近等厚单实体板件。会在已设置的孔补偿后贯穿切除。请确认无受力、密封、配合或走线冲突。</div>',
-  '应用到本款',()=>{if(!candidate||locked)return false;run('cutApply',{id:p.id,token:candidate.token})});
- const panel=$('cutInputs'),out=$('cutSummary'),button=$('computeCut'),mode=$('cornerMode'),apply=$('yes');
- let candidate=null,timeout=0,dead=false;
- apply.disabled=true;
- if(old)mode.value='manual';
- const selectedShapes=()=>[...panel.querySelectorAll('input[name="pattern"]:checked')].map(i=>i.value);
- const model=new ModelView($('cutScene'),()=>{});
- const close=()=>{dead=true;clearTimeout(timeout);model.dispose()};
- $('dialog').addEventListener('close',close,{once:true});
- bind('cutTop',()=>model.top());bind('cutReset',()=>model.reset());
- const original=()=>model.part({id:p.id,signature:p.signature,geo:{holes:[]}},'');
- original();
- function read(id){
-  const input=$(id);
-  if(!input.checkValidity())throw Error('请检查尺寸。留边与间距至少 1.2 mm，图形长径至少 2.4 mm。');
-  return input.value===''?null:Number(input.value)
- }
- function config(){
-  const keys=selectedShapes(),fillet=mode.value==='manual'?Object.fromEntries(keys.filter(k=>radiused.includes(k)).map(k=>[k,read('rad'+k)])):mode.value==='off'?0:'auto';
-  return {shapes:keys,margin:read('margin'),gap:read('gap'),size:read('size'),fillet}
- }
- function invalidate(){
-  candidate=null;apply.disabled=true;clearTimeout(timeout);
-  const keys=selectedShapes();
-  $('fillets').hidden=!keys.some(k=>radiused.includes(k));
-  $('radii').hidden=mode.value!=='manual';
-  for(const k of radiused)$('radRow'+k).hidden=!keys.includes(k);
-  button.disabled=!keys.length;
-  $('cutLabel').textContent='待计算 · 图中为修改前的状态';
-  out.innerHTML=keys.length?'<small>修改参数后请重新计算。</small>':note('至少选择一种图形。')
- }
- function refresh(){
-  invalidate();if(!button.disabled)timeout=setTimeout(compute,380)
- }
- panel.oninput=e=>{if(e.target.type==='number')invalidate();else refresh()};
- panel.addEventListener('keydown',e=>{if(e.key==='Enter'&&e.target.type==='number'){e.preventDefault();compute()}});
- bind('autoCut',()=>{
-  for(const el of panel.querySelectorAll('input[type=number]'))el.value='';
-  mode.value='auto';refresh()
- });
- async function compute(){
-  clearTimeout(timeout);
-  if(locked||dead||!$('dialog').open||!selectedShapes().length)return;
-  apply.disabled=true;candidate=null;
-  let cfg;
-  try{cfg=config()}catch(e){out.innerHTML=note(e.message);return}
-  panel.disabled=button.disabled=locked=true;
-  $('cutLabel').textContent='计算中…';button.textContent='正在校验几何…';
-  out.innerHTML='<small>正在避开原孔、内腔和外沿，校验实体及切片网格。</small>';
-  try{
-   await req('cutPreview',{...snapshot(),id:p.id,config:cfg});await waitDone();
-   const draft=(await req('state')).toolResult;
-   if(dead||!$('dialog').open)return;
-   if(!draft||draft.key!==job.key||draft.part!==p.id)throw Error('预览已失效。');
-   const r=draft.report;
-   await model.part({id:p.id,geo:{holes:[]}},'',cutURL(draft));
-   if(dead||!$('dialog').open)return;
-   if(!model.items.length||model.message)throw Error(model.message||'预览模型加载失败');
-   model.setDown('-'+r.axis);
-   $('cutLabel').textContent='预览 · 尚未应用';
-   for(const key of ['margin','gap','size'])$(key).placeholder='荐 '+num(r[key]);
-   for(const key of radiused)$('rad'+key).placeholder='荐 '+num(r.radii[key]);
-   const summary=Object.entries(r.counts).map(([k,n])=>shapes[k]+' × '+n+(r.radii[k]?' · R'+num(r.radii[k]):'')).join('　');
-   out.innerHTML='<b>'+r.count+' 处镂空　去除 '+num(r.removedPct)+'% 体积</b><p>'+esc(summary)+'</p><small>留边 '+num(r.margin)+' · 净距 '+num(r.gap)+' · 长径 '+num(r.size)+' mm<br>实测最小侧壁距 '+num(r.clearance)+' mm · 板厚 '+num(r.thickness)+' mm</small>';
-   $('cutWarning').textContent=(r.warnings||[]).join(' ');
-   candidate=draft;apply.disabled=false
-  }catch(e){
-   if(dead||!$('dialog').open)return;
-   out.innerHTML=note(e.message);$('cutLabel').textContent='未应用 · 原始模型';original()
-  }finally{
-   locked=false;panel.disabled=button.disabled=false;button.textContent='重新计算并预览'
-  }
- }
- button.onclick=compute;refresh()
-}
 function guardDialog(first){
  const risks=state.plates?.risks;if(!risks)return;
  const rank={high:0,medium:1,low:2};

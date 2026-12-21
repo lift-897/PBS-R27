@@ -19,7 +19,7 @@ import trimesh
 _LOCK = RLock()  # OCCT STEP import changes process-wide transfer settings.
 _TOL = 0.0001
 _PI = math.pi
-GEO_VERSION = '0.4.0'
+GEO_VERSION = '0.5.0'
 
 
 def _vec(v):
@@ -132,6 +132,67 @@ def _wall(loop):
     return loop['wall']
 
 
+def _round_ends(bore, edges, toroids, planes):
+    """Extend a bore to its actual end planes only for complete 90° blends.
+
+    Match by shared edges, including split SolidWorks faces. A tangent arc on
+    part of the circumference or a rounded countersink is not a round opening.
+    """
+    from OCP.BRepAdaptor import BRepAdaptor_Surface
+    p,n,h,r=bore['p'],bore['axis'],bore['depth'],bore['d']/2
+    ends=defaultdict(set)
+    for edge in edges:
+        if edge not in toroids or edge.geomType()!='CIRCLE':
+            continue
+        point=_vec(edge.arcCenter())
+        side=1 if (point-p)@n>0 else -1
+        if np.linalg.norm(point-(p+n*(side*h/2)))<_TOL:
+            ends[side].add(toroids[edge])
+    blends=[]
+    for side,faces in sorted(ends.items()):
+        tangent=p+n*(side*h/2)
+        area=length=0.
+        profile=None
+        for face in faces:
+            s=BRepAdaptor_Surface(face.wrapped)
+            t=s.Torus()
+            major,minor=t.MajorRadius(),t.MinorRadius()
+            kind='rim' if major>r else 'base'
+            sign=1 if kind=='rim' else -1
+            if (minor<_TOL or major<_TOL or abs(major-r-sign*minor)>_TOL
+                    or abs(_vec(t.Axis().Direction())@n)<.999999999
+                    or np.linalg.norm(_vec(t.Location())-tangent)>_TOL
+                    or abs(s.LastVParameter()-s.FirstVParameter()-_PI/2)>1.e-6
+                    or (profile and (profile[0]!=kind or abs(profile[1]-minor)>1.e-6))):
+                break
+            profile=(kind,minor)
+            end=tangent+n*(side*minor)
+            for e in face.Edges():
+                if (e in planes and planes[e]@n*side*sign>.999999999
+                        and e.geomType()=='CIRCLE' and abs(e.radius()-major)<_TOL
+                        and np.linalg.norm(_vec(e.arcCenter())-end)<_TOL):
+                    length+=e.Length()
+            area+=face.Area()
+        else:
+            # Surface of revolution, integral of 2π(R ± r cos t) r dt.
+            expected=2*_PI*minor*(major*_PI/2-sign*minor)
+            if (abs(length-2*_PI*major)<_TOL and
+                    math.isclose(area,expected,rel_tol=1.e-6,abs_tol=1.e-9)):
+                blends.append(dict(side=side,r=minor,kind=kind))
+                bore['depth']+=minor
+                bore['p']=bore['p']+n*(side*minor/2)
+                continue
+        bore['partial']=True
+    bore['fillets']=blends
+
+
+def _end_offset(bore, side):
+    for f in bore.get('fillets',[]):
+        if f['side']==side:
+            return f['r'] if f['kind']=='rim' else -f['r']
+    return 0.
+
+
 def _loops_and_cylinders(solid, cq):
     from OCP.BRepAdaptor import BRepAdaptor_Surface
     walls = []
@@ -139,9 +200,16 @@ def _loops_and_cylinders(solid, cq):
     loops = []
     # A wholly enclosed void can have multiple shoulders and "openings" into
     # itself. Neither its bores nor its windows are accessible from outside.
-    for f in solid.outerShell().Faces():
+    planes={}
+    faces=solid.outerShell().Faces()
+    toroids={e:f for f in faces if f.geomType()=='TORUS' for e in f.Edges()}
+    for f in faces:
         geo = f.geomType()
         if geo == 'PLANE':
+            if toroids:
+                for e in f.Edges():
+                    if e in toroids:
+                        planes[e]=_vec(f.normalAt())
             inner = f.innerWires()
             if not inner:
                 continue
@@ -188,6 +256,7 @@ def _loops_and_cylinders(solid, cq):
         if idx in used:
             continue
         pending=[idx]
+        boundary=set()
         lo,hi,area=math.inf,-math.inf,0.
         while pending:
             i=pending.pop()
@@ -202,11 +271,16 @@ def _loops_and_cylinders(solid, cq):
             lo=min(lo,z-h/2)
             hi=max(hi,z+h/2)
             area+=size
+            if toroids:
+                boundary.update(edges)
             for edge in edges:
                 pending.extend(neighbor for neighbor in adjacent[edge] if neighbor not in used)
         h=hi-lo
         if h>_TOL and math.isclose(area,_PI*2*r*h,rel_tol=1.e-6,abs_tol=1.e-9):
-            joined.append(dict(p=pt+n*((hi+lo)/2),axis=n,depth=h,d=2*r))
+            bore=dict(p=pt+n*((hi+lo)/2),axis=n,depth=h,d=2*r)
+            if boundary:
+                _round_ends(bore,boundary,toroids,planes)
+            joined.append(bore)
     return loops,joined
 
 
@@ -244,8 +318,9 @@ def _classify(shape, path, cq, label=''):
         links = []
         blocked = []
         for j,pt in enumerate(ends):
+            end_d=d+2*_end_offset(c,2*j-1)
             opening = next((loop for loop in rings if
-                            abs(loop['d']-d)<_TOL and loop['sign']==2*j-1
+                            abs(loop['d']-end_d)<_TOL and loop['sign']==2*j-1
                             and np.linalg.norm(loop['pt']-pt)<_TOL and
                             abs(loop['axis'] @ n) > .999999),None)
             peers = [k for k,v in enumerate(cylinders) if k!=i and
@@ -286,7 +361,7 @@ def _classify(shape, path, cq, label=''):
                 valid=False
             elif clear:
                 visible.append(2*j-1)
-        if not visible:
+        if not visible or any(cylinders[k].get('partial') for k in group):
             valid=False
         # A shoulder's narrow side has an inner circular boundary but no
         # exterior opening at the same plane; neither side changes depth.
@@ -316,6 +391,10 @@ def _classify(shape, path, cq, label=''):
         records.append(dict(kind=kind,p=p,axis=n,d=d,depth=h,suggest=guess,note=note,wall=wall,editable=valid,
                             _suggested_wall=suggested_wall,_group=('bore', min(group)),openings=[2*j-1 for j,o in enumerate(openings) if o],
                             throughEnds=visible))
+        if c.get('fillets'):
+            records[-1].update(fillets=c['fillets'],keepFillet=True)
+            records[-1]['_sharp_wall']=min((_wall(o)+_end_offset(c,2*j-1)
+                                           for j,o in enumerate(openings) if o and links[j] is None),default=None)
     # A through slot/window must have two matching planar inner loops.
     # Rectangular bases of posts on one face are not holes.
     for a in shaped:
@@ -366,6 +445,25 @@ def _classify(shape, path, cq, label=''):
     if not records:
         warnings.append('未检测到可确认的规则孔。请检查异形孔、锥孔及开放式卡口。')
     return records,warnings
+
+
+def _bore_profile(rec, delta, keep, cq):
+    """Revolve the true meridian, including independently sized transitions."""
+    p,n=rec['p'],rec['axis']
+    h,r=rec['depth']/2,(rec['d']+delta)/2
+    x,_=_frame(n)
+    a,b=(_end_offset(rec,s) if keep else 0. for s in (-1,1))
+    if not a and not b:
+        return cq.Solid.makeCylinder(r,2*h,cq.Vector(*(p-n*h)),cq.Vector(*n))
+    plane=cq.Plane(origin=cq.Vector(*p),xDir=cq.Vector(*x),normal=cq.Vector(*np.cross(x,n)))
+    k=1.-math.sqrt(.5)
+    wp=cq.Workplane(plane).moveTo(0,-h).lineTo(r+a,-h)
+    if a:
+        wp=wp.threePointArc((r+a*k,-h+abs(a)*k),(r,-h+abs(a)))
+    wp=wp.lineTo(r,h-abs(b))
+    if b:
+        wp=wp.threePointArc((r+b*k,h-abs(b)*k),(r+b,h))
+    return wp.lineTo(0,h).close().revolve(360,(0,0),(0,1)).val()
 
 
 def _tool(rec, delta, cq):
@@ -426,6 +524,13 @@ def _changes(holes,records):
         rec=original[key]
         target=hole.get('target')
         updates[key]=hole_delta(rec,hole.get('delta'),target)
+        if rec.get('fillets') and updates[key]:
+            keep=hole.get('keepFillet',True)
+            if not isinstance(keep,bool):
+                raise ValueError('请选择是否保留圆角。')
+            rec['keepFillet']=keep
+            if not keep:
+                rec['wall']=rec['_sharp_wall']
         if target is not None:
             rec['target']=target
     return updates
@@ -451,10 +556,23 @@ def _check_bores(records, updates, warnings):
             if a['group']==b['group']:
                 if abs(d1-d2)<=_TOL or (d1-d2)*(a['d']-b['d'])<=0:
                     raise ValueError(f'{ids} 扩孔会消除或反转同轴台阶，请保留内外径差。')
-                if abs(d1-d2)<2.:
-                    warnings.append(f'{ids} 扩孔后台阶余宽约 {abs(d1-d2)/2:.3f} mm，请核对配合。')
+                side=1 if diff@a['axis']>0 else -1
+                edge1=d1/2+(_end_offset(a,side) if a.get('keepFillet',True) else 0.)
+                edge2=d2/2+(_end_offset(b,-side) if b.get('keepFillet',True) else 0.)
+                if (edge1-edge2)*(1 if d1>d2 else -1)<=_TOL:
+                    raise ValueError(f'{ids} 圆角将占满同轴台阶，请减小孔径或去除圆角。')
+                if abs(edge1-edge2)<1.:
+                    warnings.append(f'{ids} 扩孔后台阶余宽约 {abs(edge1-edge2):.3f} mm，请核对配合。')
                 continue
-            gap=np.linalg.norm(_radial(diff,a['axis']))-(d1+d2)/2
+            # At a common end plane the two mouths may meet before the
+            # cylindrical walls do. Count both retained lip radii.
+            extra=0.
+            if a.get('fillets') or b.get('fillets'):
+                for side in (-1,1):
+                    if abs(diff@a['axis']+side*(b['depth']-a['depth'])/2)<_TOL:
+                        extra=max(extra,sum(max(0.,_end_offset(rec,side)) for rec in (a,b)
+                                            if rec.get('keepFillet',True)))
+            gap=np.linalg.norm(_radial(diff,a['axis']))-(d1+d2)/2-extra
             if gap<=_TOL:
                 raise ValueError(f'{ids} 扩孔后相邻孔会交叠或相切，请减小孔径。')
             if gap<1.:
@@ -465,7 +583,9 @@ def _cut(solid, records, updates, cq, warnings):
     shape=solid
     _check_bores(records,updates,warnings)
     diagonal=np.linalg.norm(np.diff(_bbox(solid),axis=0))
-    for rec in records:
+    # Enlarge the wider step first, so a later bore may occupy part of the
+    # old shoulder without touching the new one.
+    for rec in sorted(records,key=lambda r:-r.get('d',0.)):
         value=updates.get(rec['id'],0.)
         if not value:
             continue
@@ -479,10 +599,23 @@ def _cut(solid, records, updates, cq, warnings):
             if wall-value/2 < 1.0:
                 warnings.append(f'{num} 孔口余边不足 1 mm，建议核对强度。')
         try:
-            tool,volume=_tool(rec,value,cq)
-            after=shape.cut(tool)
+            if rec.get('fillets'):
+                original=_bore_profile(rec,0.,True,cq)
+                tool=_bore_profile(rec,value,rec['keepFillet'],cq)
+                volume=tool.Volume()-original.Volume()
+                # A sharp replacement can be narrower than the original lip.
+                # Refill just this bore segment before recutting in that case.
+                refill=not rec['keepFillet'] and any(f['kind']=='rim' and f['r']>value/2 for f in rec['fillets'])
+                base=shape.fuse(original).clean() if refill else shape
+                if refill and abs(base.Volume()-shape.Volume()-original.Volume())>max(.0001,original.Volume()*1.e-5):
+                    raise ValueError(f'{num} 原孔圆角与周边结构冲突，无法安全去除。')
+                after=base.cut(tool)
+            else:
+                tool,volume=_tool(rec,value,cq)
+                after=shape.cut(tool)
             actual=shape.Volume()-after.Volume()
-            if actual<=0 or abs(volume-actual)>max(.0001,volume*1.e-5) or len(after.Solids())!=1:
+            if ((actual<=0 and rec.get('keepFillet',True)) or
+                    abs(volume-actual)>max(.0001,abs(volume)*1.e-5) or len(after.Solids())!=1):
                 raise ValueError(f'{num} 扩孔可能交叠、切穿或破坏台阶。请减小补偿或保留原孔。')
             shape=after
         except ValueError:
@@ -499,6 +632,8 @@ def _cut(solid, records, updates, cq, warnings):
 def _public(rec,mid,delta):
     out={}
     for k,v in rec.items():
+        if k.startswith('_'):
+            continue
         if k=='p':
             out['center']=_arr(v-mid)
         elif isinstance(v,np.ndarray):
@@ -507,6 +642,8 @@ def _public(rec,mid,delta):
             out[k]=round(float(v),6)
         elif isinstance(v,np.bool_):
             out[k]=bool(v)
+        elif k=='fillets':
+            out[k]=[dict(f,r=round(f['r'],6)) for f in v]
         else:
             out[k]=v
     out['delta']=delta

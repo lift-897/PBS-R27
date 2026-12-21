@@ -1,8 +1,8 @@
 <a id="p1"></a>
 
-# PBS R27 Beta 0.4.0 · 新电脑安装与使用指南
+# PBS R27 Beta 0.5.0 · 新电脑安装与使用指南
 
-从安装到导出第一盘。材料与重量见[第 09 页](#p9)，镂空等新功能见[第 18 页](#p18)。
+从安装到导出第一盘。材料与重量见[第 09 页](#p9)，选面与拖动见[第 19 页](#p19)。
 
 ![PBS R27 首页的三个入口](images/intro.png)
 
@@ -24,11 +24,12 @@
 - [15　保存、清空和找回](#p15)
 - [16　故障排查与日志](#p16)
 - [17　让本机 AI 帮你安装](#p17)
-- [18　0.4.0 新功能](#p18)
+- [18　镂空、防炒面与多实体](#p18)
+- [19　圆角改径与拖动镂空](#p19)
 
 > **最快试用**　按 02–05 页试用示例，再按[第 13 页](#p13)导出工程。此练习无需 SOLIDWORKS、Bambu Studio 或打印机。
 
-本指南适用于 0.4.0。基础流程截图沿用 0.3.5，按钮位置略有变化。双击 README.html 可离线放大图片。
+本指南适用于 0.5.0。部分截图沿用 0.3.5，按钮位置略有变化。双击 README.html 可离线放大图片。
 
 <a id="p2"></a>
 
@@ -40,7 +41,7 @@
 按 **Win + I** 打开 Windows 设置，进入「系统 → 关于」，在「设备规格」里看[系统类型](https://support.microsoft.com/zh-cn/windows/experience/compatibility/32-bit-and-64-bit-windows-frequently-asked-questions)。本包适用于 **Windows 10 / 11、64 位操作系统、基于 x64 的处理器**。32 位系统无法使用此包，ARM 电脑未做兼容性验证。
 
 **2　准备安装位置**<br />
-从[发布页](https://github.com/lift-897/PBS-R27/releases/tag/v0.4.0-beta.1)下载 `PBS_R27_Beta_x64.zip` 和 `SHA256SUMS.txt`，用 PowerShell 的 `Get-FileHash` 核对 ZIP 的 SHA-256。解压后约占 1 GB，请另留出项目和切片空间。
+从[发布页](https://github.com/lift-897/PBS-R27/releases/tag/v0.5.0-beta.1)下载 `PBS_R27_Beta_x64.zip` 和 `SHA256SUMS.txt`，用 PowerShell 的 `Get-FileHash` 核对 ZIP 的 SHA-256。解压后约占 1 GB，请另留出项目和切片空间。
 
 **3　核对 Microsoft Visual C++ x64**<br />
 在「设置 → 应用 → 已安装的应用」中搜索 `Visual C++`。若缺少 v14 x64 运行库、只有 x86 或版本不确定，打开[微软官方下载表](https://learn.microsoft.com/zh-cn/cpp/windows/latest-supported-vc-redist?view=msvc-170)，找到 **X64** 一行。也可以[直接下载微软 x64 安装包](https://aka.ms/vc14/vc_redist.x64.exe)。
@@ -408,7 +409,7 @@ H001 应显示 Ø2.5 → Ø3.4，另一孔保持原值。点「自动排盘」�
 
 ### 仍然无法解决时
 
-记录版本 **PBS R27 Beta 0.4.0**、Windows 版本、输入格式、报错前最后一步和「试用示例」是否通过。提供报错截图及相关日志片段。
+记录版本 **PBS R27 Beta 0.5.0**、Windows 版本、输入格式、报错前最后一步和「试用示例」是否通过。提供报错截图及相关日志片段。
 
 > **日志位置**　在 `%LOCALAPPDATA%\SWPrintStudio` 中查看 `desktop.log` 和 `studio.log`（有错误时生成）。发给维护者前，遮住用户名、项目路径、图纸及敏感信息。
 
@@ -423,15 +424,15 @@ H001 应显示 Ø2.5 → Ø3.4，另一孔保持原值。点「自动排盘」�
 ### 安装助手的执行步骤
 
 **1　核对来源和版本**<br />
-使用 Windows 10 / 11 x64。打开 [PBS R27 内测发布页](https://github.com/lift-897/PBS-R27/releases/tag/v0.4.0-beta.1)，下载 `PBS_R27_Beta_x64.zip` 和 `SHA256SUMS.txt`，核对 ZIP 的 SHA-256。若来源不明、校验不符或安全策略拦截，请停止并告知用户。
+使用 Windows 10 / 11 x64。打开 [PBS R27 内测发布页](https://github.com/lift-897/PBS-R27/releases/tag/v0.5.0-beta.1)，下载 `PBS_R27_Beta_x64.zip` 和 `SHA256SUMS.txt`，核对 ZIP 的 SHA-256。若来源不明、校验不符或安全策略拦截，请停止并告知用户。
 
-https://github.com/lift-897/PBS-R27/releases/tag/v0.4.0-beta.1
+https://github.com/lift-897/PBS-R27/releases/tag/v0.5.0-beta.1
 
 **2　完整解压后启动**<br />
 完整解压到可写的新目录。进入 `PBS R27`，以普通用户身份运行 `PBS-Setup.exe --setup`，保留窗口并等待助手退出。若缺少组件，征得用户同意后由助手打开微软安装向导。
 
 **3　读取本次报告**<br />
-用 UTF-8 读取下方文件，核对版本 0.4.0、起止时间和模式。诊断用 `PBS-Setup.exe --check`。失败时查[安装说明](https://github.com/lift-897/PBS-R27/blob/v0.4.0-beta.1/AI-SETUP.md)中的退出码。
+用 UTF-8 读取下方文件，核对版本 0.5.0、起止时间和模式。诊断用 `PBS-Setup.exe --check`。失败时查[安装说明](https://github.com/lift-897/PBS-R27/blob/v0.5.0-beta.1/AI-SETUP.md)中的退出码。
 
 `%LOCALAPPDATA%\SWPrintStudio\Setup\last-result.json`
 
@@ -450,10 +451,12 @@ https://github.com/lift-897/PBS-R27/releases/tag/v0.4.0-beta.1
 
 ## 18　镂空、逐件防炒面和多实体
 
-用内置示例的驱动板打印托盘试一次。原始 CAD 保留，已应用的镂空会进入排盘和导出的模型。
+可用内置托盘或[圆角孔侧板](https://github.com/lift-897/PBS-R27/releases/download/v0.5.0-beta.1/PBS_R27_face_demo.zip)试一次。原始 CAD 保留，已应用的镂空会进入排盘和导出的模型。
 
 **1　先调孔径，再点工具栏「一键镂空」**<br />
-选择近等厚单实体 STEP 板件。可混排长槽、椭圆、圆、正六边形和正三角形。留空自动推荐，或手调留边、净距、长径及各类圆角。点「重新计算并预览」，拖动模型复核后再点「应用到本款」。
+从已分析的 STEP 或封闭 STL 开始。可混排长槽、椭圆、圆、正六边形和正三角形。留空自动推荐，或手调留边、净距、长径及各类圆角。点「重新计算并预览」，拖动模型复核后再点「应用到本款」。
+
+![三维预览。去除体积比例与最终节省的耗材比例可能不同。](images/05-cut.png)
 
 可点「撤销镂空」。若再改原孔直径，请重新计算或撤销镂空。承载、配合、密封和走线需要人工复核。
 
@@ -465,4 +468,25 @@ https://github.com/lift-897/PBS-R27/releases/tag/v0.4.0-beta.1
 **3　分析失败时选择处理方式**<br />
 多实体可「合为一件」或「分开分析」。分离组合保留间隙，按网格处理。拆分后各实体沿用原数量。其他失败件可从「待手动」逐件或按列表送到 Bambu Studio，手动处理源模型副本。
 
-> **继续了解**　[完整操作说明](https://github.com/lift-897/PBS-R27/blob/v0.4.0-beta.1/src/guide.txt)列出几何限制和交接方法。另见[项目首页](https://github.com/lift-897/PBS-R27/tree/v0.4.0-beta.1)和[本版下载](https://github.com/lift-897/PBS-R27/releases/tag/v0.4.0-beta.1)。
+> **继续了解**　[完整操作说明](https://github.com/lift-897/PBS-R27/blob/v0.5.0-beta.1/src/guide.txt)列出几何限制和交接方法。另见[项目首页](https://github.com/lift-897/PBS-R27/tree/v0.5.0-beta.1)和[本版下载](https://github.com/lift-897/PBS-R27/releases/tag/v0.5.0-beta.1)。
+
+<a id="p19"></a>
+
+## 19　圆角改径与拖动镂空
+
+从[示例包](https://github.com/lift-897/PBS-R27/releases/download/v0.5.0-beta.1/PBS_R27_face_demo.zip)解压 01 圆角孔侧板，导入后点「一键分析」。试用时保留原始文件。
+
+**1　改孔径时选择是否保留圆角**<br />
+在「孔洞检查」里找到带圆角的孔，选「手动改孔径…」。输入最终直径，选择保留原半径或去除圆角，再点「应用孔径」。示例 Ø3 改为 Ø3.6 仅用于演示。
+
+![仅支持可识别的完整恒半径圆角。STL 无法自动改孔径。](images/05-bore.png)
+
+**2　选择要镂空的面**<br />
+点「一键镂空」先看自动方案。点「点选模型面」，拖动旋转并单击目标面。可调整图形和留料策略。默认贯穿所选壁，也可指定切入深度。
+
+**3　拖动后复核**<br />
+点「移动镂空」拖动图形。方向键每次微调 0.1 mm，勾选「整组」可一起移动。越界或间距不足会退回。回到「3D 预览」核对两侧，再点「应用到本款」。
+
+![绿色为可移动的镂空，金色为当前项。改参数重新计算会重新排布。](images/05-drag.png)
+
+> **承载需另行核算**　保守、均衡、轻量三档分别限制开孔率和体积去除率至 12%、22%、32%。净宽为投影抽样。曲面按局部切平面投影，多壁、过窄或网格不合格时可能无法切割。

@@ -17,7 +17,7 @@ def require(ok,msg):
 def needs_analysis(part):
  return not part.get('geo') or bool(part.get('error'))
 def cut_edits(part):
- return [[h['id'],h.get('delta') or 0,h.get('target')] for h in part['geo']['holes']
+ return [[h['id'],h.get('delta') or 0,h.get('target')]+([False] if h.get('fillets') and h.get('keepFillet') is False else []) for h in part['geo']['holes']
          if h.get('delta') or h.get('target') is not None]
 def file_digest(path):
  with path.open('rb') as f:return hashlib.file_digest(f,'sha256').hexdigest()
@@ -68,6 +68,7 @@ def carry_holes(old,new):
    try:v['delta']=hole_delta(v,h.get('delta'),target)
    except ValueError:pass
    else:
+    if v.get('fillets') and h.get('fillets')==v.get('fillets'):v['keepFillet']=h.get('keepFillet',True)
     if target is not None:v['target']=target
     continue
   unresolved.append(h['id'].split('-')[0]+(f'（目标 Ø{target}）' if target is not None else ''))
@@ -86,7 +87,9 @@ def hole_edits(part,update):
   h=holes[key];target=targets.get(key)
   try:value=hole_delta(h,offsets.get(key,0),target)
   except ValueError as exc:raise ValueError(part['name']+' · '+str(exc)) from exc
-  yield h,value,target
+  keep=update.get('keepFillet',{})
+  require(isinstance(keep,dict) and type(keep.get(key,True)) is bool,'圆角选项无效')
+  yield h,value,target,keep.get(key,h.get('keepFillet',True))
 
 class Engine:
  def __init__(self):
@@ -97,6 +100,7 @@ class Engine:
   self.lock=threading.RLock();self.sw=cad_present();self.preview_lock=threading.Lock()
   self.result=None;self.plates=None;self.items=None
   self.tool_result=None;self.pending_cut=None;self.mass=None
+  self.cut_base={}
  def progress(self,m):
   self.status['msg']=str(m)
  def base_template(self,m):
@@ -226,23 +230,30 @@ class Engine:
   if op=='cutApply':
    c=self.pending_cut
    require(c and c['part']==pt['id'] and c['key']==key and c['token']==d.get('token'),'请重新预览镂空')
-   self.checked_cut(pt,c)
-   pt['cut']=c;self.pending_cut=None;pt.pop('plan_error',None);self.reset_layout()
+   c['faces']=layout.faces(self.checked_cut(pt,c))
+   # Keep editable centers and settings, not the large SVG projection.
+   pt['cut']=dict(c,report={k:v for k,v in c['report'].items() if k not in ('outlines','loops')})
+   self.pending_cut=None;pt.pop('plan_error',None);self.reset_layout()
    return
   require(isinstance(d.get('config'),dict),'请设置镂空参数')
   source=safe(self.task,pt['path'])
-  require(source.suffix.lower() in ('.stp','.step'),'仅支持 STEP 或已转换成 STEP 的单实体板件')
-  if self.pending_cut and self.pending_cut['key']==key:
-   self.cut_path(key,self.pending_cut['token']).unlink(missing_ok=True)
-  self.pending_cut=None
+  require(source.suffix.lower() in ('.stp','.step','.stl'),'请先完成零件转换与分析')
   token=secrets.token_hex(12);dest=self.cut_path(key,token)
   changes=[h for h in pt['geo']['holes'] if h.get('delta') or h.get('target') is not None]
-  data=geo.apply(source,dest,changes,label=pt['name'],cutouts=d['config'],progress=self.progress)
-  report=data['cutouts']
-  report['warnings']=list(dict.fromkeys(report.get('warnings',[])+data['warnings']))
+  config=d['config']
+  if source.suffix.lower()=='.stl' or any(k in config for k in ('face','strength','centers','depth')):
+   import cutdesign
+   report=cutdesign.preview(source,self.mesh(pt),dest,changes,pt['name'],config,self.progress,
+                            cache=self.cut_base,signature=pt['signature'])
+  else:  # 0.4 API: retain the original exact plate workflow.
+   data=geo.apply(source,dest,changes,label=pt['name'],cutouts=config,progress=self.progress)
+   report=data['cutouts']
+   report['warnings']=list(dict.fromkeys(report.get('warnings',[])+data['warnings']))
   candidate=dict(part=pt['id'],key=key,token=token,signature=pt['signature'],edits=cut_edits(pt),
-                 digest=file_digest(dest),report=report,faces=layout.faces(dest))
+                 digest=file_digest(dest),report=report)
   json.dumps(candidate,ensure_ascii=False,allow_nan=False)
+  if self.pending_cut and self.pending_cut['key']==key:
+   self.cut_path(key,self.pending_cut['token']).unlink(missing_ok=True)
   self.pending_cut=self.tool_result=candidate
  def tools(self,op,d):
   require(self.p and self.p['key']==d.get('key'),'任务已切换')
@@ -310,8 +321,10 @@ class Engine:
   require(opt['machine'] in ('H2D','H2S') and int(opt['nozzle']) in (1,2),'无效机型')
   if any(self.p['settings'][k]!=opt[k] for k in ('machine','nozzle')):self.p.pop('stock',None)
   self.p['settings']=dict(machine=opt['machine'],nozzle=int(opt['nozzle']) if opt['machine']=='H2D' else 1,gap=float(opt['gap']),pattern=opt['pattern'],nest=opt.get('nest',True) is not False,price=max(0,min(float(opt['price']),99999)))
-  for h,value,target in edits:
+  for h,value,target,keep in edits:
    h['delta']=value
+   if value and h.get('fillets'):h['keepFillet']=keep
+   else:h.pop('keepFillet',None)
    if target is None:h.pop('target',None)
    else:h['target']=target
   if prev!=json.dumps(self.p,sort_keys=True):self.reset_layout()
@@ -512,7 +525,7 @@ class Engine:
    for it in items:
     p=next(a for a in self.p['parts'] if a['id']==it['part'])
     delta=[h for h in p['geo']['holes'] if h.get('delta') or h.get('target') is not None]
-    cnt='，'.join(h['id'].split('-')[0]+(f" Ø{h['d']} → Ø{h['target']}" if h.get('target') is not None else ' +'+str(h['delta'])) for h in delta) or '无'
+    cnt='，'.join(h['id'].split('-')[0]+(f" Ø{h['d']} → Ø{h['target']}" if h.get('target') is not None else ' +'+str(h['delta']))+((' 保留圆角' if h.get('keepFillet',True) else ' 去除圆角') if h.get('fillets') else '') for h in delta) or '无'
     lines.append(f"  {it['name']}   材质 {p.get('material') or '未标注'}   填充 {it['infill']}%   支撑 {it['support']}   扩孔 mm  {cnt}   基准 {it['face']}   XYZ 角度 {it['rotation']}")
     if p.get('cut'):
      rep=p['cut']['report']
@@ -526,6 +539,7 @@ class Engine:
   self.p['lastOutput']=str(folder)
  def action(self,op,d):
   self.tool_result=None
+  if op not in ('cutPreview','cutApply','risk','save'):self.cut_base.clear()
   self.sync(d)
   if op in ('stock','weigh'):
    require(self.p and self.p['key']==d.get('key'),'请先打开任务。')

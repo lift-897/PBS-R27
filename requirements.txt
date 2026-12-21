@@ -7,3 +7,5 @@ trimesh==5.2.5
 networkx==3.7
 pillow==13.0.0
 pywin32==312
+manifold3d==4.0.0
+shapely==2.1.2

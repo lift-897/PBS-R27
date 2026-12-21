@@ -26,7 +26,7 @@ const note=(s,w=true)=>'<div class="note '+(w?'warn':'')+'">'+esc(s)+'</div>';
 async function req(path,data){const r=await fetch(path,data?{method:'POST',body:JSON.stringify(data),headers:{'Content-Type':'application/json'}}:{});const x=await r.json();if(!r.ok)throw Error(x.error||'请求失败');return x}
 function snapshot(){
  if(!job)return {};
- const updates={};for(let p of job.parts){const {selected,qty,infill,support,orientation}=p;updates[p.id]={selected,qty,infill,support,orientation,resetposes:!!p.resetposes,target:Object.fromEntries((p.geo?.holes||[]).filter(h=>h.target!=null).map(h=>[h.id,h.target])),delta:Object.fromEntries((p.geo?.holes||[]).map(h=>[h.id,h.delta||0]))}}
+ const updates={};for(let p of job.parts){const {selected,qty,infill,support,orientation}=p;updates[p.id]={selected,qty,infill,support,orientation,resetposes:!!p.resetposes,keepFillet:Object.fromEntries((p.geo?.holes||[]).filter(h=>h.fillets?.length&&h.delta).map(h=>[h.id,h.keepFillet!==false])),target:Object.fromEntries((p.geo?.holes||[]).filter(h=>h.target!=null).map(h=>[h.id,h.target])),delta:Object.fromEntries((p.geo?.holes||[]).map(h=>[h.id,h.delta||0]))}}
  return {key:job.key,updates,settings:job.settings}
 }
 const pause=ms=>new Promise(r=>setTimeout(r,ms));
@@ -359,7 +359,25 @@ function holeChoices(h){
  if(h.editable&&h.d>0)list.manual='手动改孔径…';
  return options(list,h.target!=null?'current':h.delta||0)
 }
-function setHole(h,delta,target){
+function filletInfo(h){
+ return (h.fillets||[]).map(f=>(f.side>0?'正向':'反向')+(f.kind==='rim'?'孔口':h.kind==='counterbore'?'台阶':'孔底')+' R'+num(f.r)).join(' / ')
+}
+function filletChoice(h,count=1){
+ if(!count||h&&!h.fillets?.length)return '';
+ const keep=h?.keepFillet!==false;
+ return '<fieldset id="roundChoice"><legend>改径后是否保留圆角？</legend><small>'+esc(h?filletInfo(h):'涉及 '+count+' 段圆角孔，已手动指定孔径的保持原设置')+'</small><div class="roundRadios">'+
+ '<label><input type="radio" name="rim" id="keepRim" '+(keep?'checked':'')+'>保留原半径</label>'+
+ '<label><input type="radio" name="rim" id="dropRim" '+(keep?'':'checked')+'>去除圆角</label></div></fieldset>'
+}
+function chooseOffset(h,value,el){
+ if(!value||!h.fillets?.length)return setHole(h,value);
+ el.value=h.target!=null?'current':String(h.delta||0);
+ modal('圆角孔补偿','<p>'+esc(h.id.split('-')[0])+'　'+holeSize(h)+' → '+holeSize(h,value)+' mm</p>'+filletChoice(h),'应用补偿',()=>setHole(h,value,null,$('keepRim').checked))
+}
+const roundedSuggestions=hs=>hs.filter(h=>h.target==null&&h.editable&&h.suggest&&h.fillets?.length).length;
+function setHole(h,delta,target,keep=true){
+ if(delta&&h.fillets?.length)h.keepFillet=keep;
+ else delete h.keepFillet;
  if(target==null)delete h.target;else h.target=target;
  h.delta=delta;holeId=h.id;pickingFace=false;photoMode=false;
  changed();drawInspector();renderScene();
@@ -372,16 +390,16 @@ function editDiameter(h){
  const title=h.id.split('-')[0]+' · '+(kindName[h.kind]||h.kind);
  modal('手动改孔径','<p class="diameterPart">'+esc(part.name)+'　·　'+esc(title)+'　·　深 '+num(h.depth)+' mm</p>'+
   '<div class="diameterRow"><div><small>原孔径</small><b>Ø'+d+' mm</b></div><span>→</span><label>目标孔径 (mm)<input id="holeTarget" type="number" inputmode="decimal" min="0" step="0.001" required placeholder="输入最终直径" value="'+current+'"></label></div>'+
-  '<div id="diaHint" aria-live="polite"></div>'+
+  '<div id="diaHint" aria-live="polite"></div>'+filletChoice(h)+
   note('输入扩孔后的最终直径，替换当前补偿。'+(part.qty>1?'同款 '+part.qty+' 件会一起修改。':'')+'请核对螺纹底孔、通孔或嵌件的实际用途。排盘时校验几何。',false),
   '应用孔径',()=>{
    if(!validate()){input.focus();return false}
    const target=input.valueAsNumber;
-   setHole(h,+(target-d).toFixed(6),target)
+   setHole(h,+(target-d).toFixed(6),target,$('keepRim')?.checked!==false)
   });
  const input=$('holeTarget');
  function validate(){
-  const target=input.valueAsNumber,delta=+(target-d).toFixed(6),wall=stepped||h.wall==null?null:h.wall-delta/2;
+  const target=input.valueAsNumber,delta=+(target-d).toFixed(6),wall=stepped||$('dropRim')?.checked||h.wall==null?null:h.wall-delta/2;
   const problem=!Number.isFinite(target)?'请输入目标孔径，单位 mm。':target<=d?'仅支持扩孔，目标直径须大于 '+d+' mm。':+target.toFixed(3)!==target?'最多输入 3 位小数。':wall!=null&&wall<=.0001?'预计会穿透孔口边缘，请减小目标孔径。':'';
   $('diaHint').textContent=problem||'直径增加 '+delta+' mm'+(stepped?'　·　排盘时会一并检查同轴台阶和余边':wall==null?'':'　·　预计孔口余边 '+num(wall)+' mm'+(wall<1?'，请复核壁厚':''));
   $('diaHint').className=problem||wall!=null&&wall<1?'caution':'';
@@ -389,6 +407,7 @@ function editDiameter(h){
   return !problem
  }
  input.oninput=validate;input.onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();$('yes').click()}};
+ if($('roundChoice'))$('roundChoice').onchange=validate;
  validate();input.focus();input.select()
 }
 function drawInspector(){
@@ -411,7 +430,11 @@ function drawInspector(){
  '<small>按直径或总宽增加 · '+done+' 段已补偿</small>';
  $('adopt').disabled=!holes.some(h=>h.editable&&h.suggest&&h.target==null);$('none').disabled=!done;
  $('adopt').title='采用各孔建议，保留手动指定的孔径';$('none').title='清除本件所有补偿和手动孔径';
- bind('adopt',()=>{applyHoles([p],true);drawInspector();renderScene()});bind('none',()=>{applyHoles([p],false);drawInspector();renderScene()});
+ bind('adopt',()=>{
+  const count=roundedSuggestions(holes),commit=keep=>{applyHoles([p],true,keep);drawInspector();renderScene()};
+  if(count)modal('采用孔径建议',filletChoice(null,count),'采用建议',()=>commit($('keepRim').checked));
+  else commit(true)
+ });bind('none',()=>{applyHoles([p],false);drawInspector();renderScene()});
  $('holeFoot').innerHTML='<small>'+(p.qty>1?'补偿应用于同款 '+p.qty+' 件':'点击孔号定位')+'</small>'+btn('inspectOne','重新检查','flat');
  bind('inspectOne',()=>analyze(p.id,true));
  const notices=[...geo.warnings,...(p.faceError?[p.faceError]:[])];
@@ -420,7 +443,7 @@ function drawInspector(){
  wrap.innerHTML=(p.plan_error?note('上次排盘失败 · '+p.plan_error)+btn('retryPlan',p.selected?'重试排盘':'加入已选并重试排盘','soft'):'')+(holes.length?display.map(h=>{
   const numId=h.id.split('-')[0],sz=holeSize(h),target=h.delta?' → '+holeSize(h,h.delta):'';
   const group=h.group&&counts[h.group]>1?h.group+' · ':'';
-  return '<div class="hole" data-h="'+esc(h.id)+'" title="'+esc(h.note)+'"><button class="holeLink" type="button"><div><code>'+esc(numId)+'</code> '+esc(kindName[h.kind]||h.kind)+'</div><b>'+esc(sz)+'<em>'+esc(target)+'</em></b><small>'+esc(group)+'深 '+num(h.depth)+' · '+(h.editable&&h.suggest?'建议 +'+Number(h.suggest).toFixed(2):'需复核')+'</small></button><select aria-label="'+esc(numId)+' 孔径补偿" '+(h.editable?'':'disabled')+'>'+holeChoices(h)+'</select></div><div class="holeNote" id="info'+esc(h.id)+'" hidden></div>'
+  return '<div class="hole" data-h="'+esc(h.id)+'" title="'+esc(h.note)+'"><button class="holeLink" type="button"><div><code>'+esc(numId)+'</code> '+esc(kindName[h.kind]||h.kind)+(h.fillets?.length?' · 圆角':'')+'</div><b>'+esc(sz)+'<em>'+esc(target)+'</em></b><small>'+esc(group)+'深 '+num(h.depth)+' · '+(h.editable&&h.suggest?'建议 +'+Number(h.suggest).toFixed(2):'需复核')+'</small></button><select aria-label="'+esc(numId)+' 孔径补偿" '+(h.editable?'':'disabled')+'>'+holeChoices(h)+'</select></div><div class="holeNote" id="info'+esc(h.id)+'" hidden></div>'
  }).join(''):'<p class="empty">'+(p.path?.toLowerCase().endsWith('.stl')?'STL 只能校验网格，请用单实体 STEP 识别孔洞。':'未识别到规则孔位，请核对模型。')+'</p>')+
  notices.map(x=>note(x)).join('');
  bind('retryPlan',()=>{if(!p.selected){p.selected=true;changed();drawList();drawInspector()}checkSelection(true)});
@@ -432,7 +455,7 @@ function drawInspector(){
     e.target.value=h.target!=null?'current':String(h.delta||0);
     editDiameter(h);return
    }
-   if(e.target.value!=='current')setHole(h,+e.target.value)
+   if(e.target.value!=='current')chooseOffset(h,+e.target.value,e.target)
   }
  });
  if(holeId&&holes.some(h=>h.id===holeId))focusHole(holeId,false,true);
@@ -449,7 +472,7 @@ function focusHole(id,scroll,pass=false){
   const info=$('info'+el.dataset.h);info.hidden=!on;
   if(on){
    const h=part.geo.holes.find(h=>h.id===id);
-   info.innerHTML=note('目标 '+holeSize(h,h.delta||0)+' mm · '+h.note+(h.wall!=null?'　原孔口余边约 '+num(h.wall)+' mm':''),h.kind==='insert'||!h.editable);
+   info.innerHTML=(h.fillets?.length?'<div class="rimInfo">'+esc(filletInfo(h))+(h.delta?' · '+(h.keepFillet===false?'去除圆角':'保留原半径'):'')+'</div>':'')+note('目标 '+holeSize(h,h.delta||0)+' mm · '+h.note+(h.wall!=null?'　原孔口余边约 '+num(h.wall)+' mm':''),h.kind==='insert'||!h.editable);
   }
  });
  // Reveal the selected hole and its warning after the previous note collapses.
@@ -459,10 +482,11 @@ function focusHole(id,scroll,pass=false){
  }
  if(!pass&&!scroll&&!changedMode)view?.highlight(id)
 }
-function applyHoles(ps,yes){
+function applyHoles(ps,yes,keep=true){
  for(const p of ps)for(const h of p.geo?.holes||[]){
   if(yes&&h.target!=null)continue;
-  delete h.target;h.delta=yes&&h.editable?h.suggest||0:0
+  delete h.target;h.delta=yes&&h.editable?h.suggest||0:0;
+  if(h.delta&&h.fillets?.length)h.keepFillet=keep;else delete h.keepFillet
  }
  changed();
  view?.queue()
