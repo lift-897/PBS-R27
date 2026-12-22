@@ -213,6 +213,7 @@ def _model_files(job,cfg,machine,nozzle,items,pattern,stem,warnings):
         ET.SubElement(hd,'header_item', key='X-BBL-Client-Version',value=str(cfg.get('version','02.09.01.70')))
         z.writestr(SLICE,_dump(h))
         z.writestr(SEQ,json.dumps({'plate_1':{'nozzle_sequence':[],'optimal_assignment':[],'sequence':[]}}))
+        guarded = any(p.get('guard') for p in items)
         for i,item in enumerate(items,1):
             label=_name(item.get('name','Part'))
             if label.casefold() in names:
@@ -223,13 +224,17 @@ def _model_files(job,cfg,machine,nozzle,items,pattern,stem,warnings):
             opts=_overrides(item,pattern)
             if item.get('guard'):
                 from spaghetti import export_options
-                opts.update(export_options(item,cfg,nozzle))
+                opts.update(export_options(item,cfg,nozzle,items))
             path=Path(item['path'])
             mesh=trimesh.load_mesh(path,file_type='stl')
             _check(mesh.is_volume, f'{label} 网格未闭合或法向异常，请先修复。')
             mid=mesh.bounds.mean(axis=0)
             mesh.apply_translation(-mid)
             w,h,d=map(float,mesh.extents)
+            if guarded and all(k in item for k in ('w','d','size')):
+                _check(all(abs(float(a)-b)<=.001 for a,b in zip(
+                    (item['w'],item['d'],item['size'][2]),(w,h,d))),
+                    f'{label} 几何尺寸已变化，请重新排盘并检查防炒面设置。')
             x,y=float(item['x']),float(item['y'])
             x0,x1,depth,zmax=machines.limits(machine,nozzle)
             heights=cfg.get('extruder_printable_height') or []
@@ -641,6 +646,8 @@ def export(template:Path, machine:str, nozzle:int, items:list, settings:dict, ou
             target=out/(stem+'.3mf')
             with project.open('rb') as src,target.open('xb') as sink:
                 shutil.copyfileobj(src,sink)
+            with project.open('rb') as source:
+                result['projectSha256']=hashlib.file_digest(source,'sha256').hexdigest()
             result['files'].append(target.name)
     progress('单盘文件校验完成')
     return result

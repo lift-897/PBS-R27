@@ -115,7 +115,7 @@ class DiameterTests(unittest.TestCase):
                 app.action('plan',edit)
         app.action('plan',edit)
         self.assertTrue(app.items,app.p['parts'][0].get('plan_error'))
-        app.action('export',dict(edit,mode='project'))
+        app.action('export',dict(edit,autoOpenStudio=False, mode='project'))
         folder=Path(app.result['path'])
         self.assertIn('Ø2.5 → Ø3.4',(folder/'打印任务.txt').read_text('utf-8-sig'))
         report=json.loads((folder/'核对记录.json').read_text('utf8'))

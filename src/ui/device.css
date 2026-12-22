@@ -32,6 +32,39 @@
 .printSettings{overflow:auto;min-height:0;scrollbar-gutter:stable;padding:2px 9px 2px 2px}
 .printSettings .fields{grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}
 .printSettings .nestControl{margin-bottom:2px}
+#updateChip{display:flex;align-items:center;flex:none;border-radius:7px;padding:0 2px}
+#updateChip button{background:transparent;border:0;color:#c4cfda;font:12px/1.6 Consolas,monospace;padding:4px 7px;white-space:nowrap}
+#updateChip button:hover{background:var(--hover);color:var(--strong)}
+#updateChip.hasUpdate{background:var(--tint);box-shadow:inset 0 0 0 1px var(--accent-edge)}
+#updateChip.hasUpdate button{font-family:inherit;color:var(--accent)}
+#updateDialog{width:min(575px,95vw);max-height:94vh;padding:18px 22px}
+#updateDialog[open]{display:flex;flex-direction:column;gap:15px}
+#updateDialog h2{font-size:19px}
+#updateDialog h3{margin:4px 0}
+#updateDialog p{margin:4px 0 0}
+#updateDialog .row{flex:none}
+#updateDialog button{font-size:13px}
+.updateBody{min-height:0;overflow:auto;overflow-wrap:anywhere;padding-right:5px;line-height:1.65;color:var(--secondary);font-size:13px}
+.updateSummary{background:var(--input);border:1px solid var(--line);border-radius:10px;padding:13px 15px}
+.updateSummary h3:not(.medium),#preparedHelp b{color:var(--accent)}
+#releaseDetails,#preparedHelp{margin:16px 0}
+#updateNotes{padding-left:21px;margin:7px 0}
+#updateNotes li+li{margin-top:5px}
+#digestInfo{font-size:12px;color:var(--faint)}
+#digestInfo summary{cursor:pointer}
+#updateDigest,#updateFolder{display:block;color:var(--ink);font:12px/1.6 Consolas,monospace}
+.updateLine{display:flex;gap:9px;align-items:start;line-height:1.5;margin-top:14px;cursor:pointer}
+.updateLine input{margin:2px 0}
+.updateLine small{display:block;margin-top:4px}
+#prepareLine{border-top:1px solid var(--line);padding-top:14px;color:var(--ink)}
+.updateActions{border-top:1px solid var(--line);padding-top:14px;flex-wrap:wrap}
+@media(max-width:1050px){#updateChip:not(.hasUpdate){display:none}}
+@media(max-width:800px){#updateChip.hasUpdate button{padding-inline:4px}}
+.printSettings .studioChoice,.gateCheck .studioChoice{display:flex;gap:10px;align-items:flex-start;padding:10px 13px;margin:12px 0;line-height:1.5;cursor:pointer;border-radius:9px;border:1px solid var(--line);background:var(--input);color:var(--secondary);font-size:13px}
+.studioChoice input[type=checkbox]{width:16px;height:16px;margin:2px 0;flex:none;accent-color:var(--primary)}
+.studioChoice small{display:block;margin:3px 0 0;font-size:12px}
+.studioChoice small.studioMissing{color:var(--warn)}
+label.studioChoice:has(:checked){border-color:var(--accent-edge);background:var(--tint);color:var(--strong)}
 .policyPanel{padding:12px 14px 10px;background:var(--input);border:1px solid var(--edge);border-radius:10px}
 .policyChoice,.policyChoice label{display:flex;align-items:center;gap:8px}
 .policyChoice{flex-wrap:wrap}
@@ -122,6 +155,10 @@
 .aiHub{height:min(500px,78vh)}
 .aiTabs{margin:0;border-bottom:1px solid var(--line);padding-bottom:14px}
 #aiBody{padding:15px 7px 3px 2px;overflow-wrap:anywhere}
+.aiSteps{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));list-style:none;padding:0;margin:0 0 15px;gap:14px;font-size:12px;color:var(--secondary);line-height:1.6}
+.aiSteps li{border-top:1px solid var(--edge);padding:8px 4px 0}
+.aiSteps b{display:block;color:var(--accent);font-size:13px;margin-bottom:5px}
+@media(max-width:580px){.aiSteps{grid-template-columns:1fr;gap:7px}}
 #aiStatus .status{width:7px;height:7px;border-radius:50%;background:var(--primary);box-shadow:0 0 7px #61e0bd77}
 #aiStatus .status.off{background:var(--warn);box-shadow:none}
 .handoffItem,.handoffCurrent{display:flex;align-items:center;justify-content:space-between;gap:15px;padding:12px 2px}

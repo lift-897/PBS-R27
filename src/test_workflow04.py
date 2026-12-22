@@ -46,7 +46,7 @@ def check(data):
     assert plated.euler_number == reference.euler_number - 2*c['report']['count']
     assert abs((1 - plated.volume / reference.volume)*100 - c['report']['removedPct']) < .05
     assert all(not r['enabled'] for r in app.plates['risks'].values())
-    run(app, 'export', mode='project')
+    run(app, 'export', autoOpenStudio=False, mode='project')
     validate_export(app,'project')
     if os.environ.get('PBS_TEST_STUDIO'):
         app.pref['studio'] = os.environ['PBS_TEST_STUDIO']

@@ -32,7 +32,7 @@ namespace PbsSetup {
    using(var s=Assembly.GetExecutingAssembly().GetManifestResourceStream("badge"))using(var img=Image.FromStream(s))
     Controls.Add(new PictureBox{Image=new Bitmap(img),SizeMode=PictureBoxSizeMode.Zoom,Bounds=new Rectangle(29,19,47,47)});
    AddText("PBS  R27",86,19,182,47,22,accent,FontStyle.Bold);
-   var right=AddText("首次配置    /    0.7.2",339,17,236,50,14,muted);right.TextAlign=ContentAlignment.MiddleRight;
+   var right=AddText("首次配置    /    0.7.3",339,17,236,50,14,muted);right.TextAlign=ContentAlignment.MiddleRight;
    headline=AddText("正在检查这台电脑",30,77,548,46,25,ink,FontStyle.Bold);
    detail=AddText("自测使用临时目录，不会修改现有任务。",31,121,544,60,14,muted);
    string[] steps={"Windows 与程序文件",".NET Framework、VC++ x64、WebView2","示例分析、自动排盘、3MF 校验","加载工作台首页","桌面快捷方式与程序启动"};
@@ -68,6 +68,7 @@ namespace PbsSetup {
       done=true;RefreshRows(result==0);
       headline.Text=result==0?"PBS R27 已就绪":result==12?"重启后请再运行一次":"配置尚未完成";
       detail.Text=Setup.R.message;
+      if(Setup.R.shortcut=="versioned")detail.Text+=" 已保留旧入口，新桌面入口带本版版本号。";
       if(Setup.R.shortcut=="kept-other"||Setup.R.shortcut=="unavailable")detail.Text+=" 原桌面入口未更改，请从本目录运行 PBS R27.exe。";
       extra.Text=(Setup.R.swRegistered?"已检测到 SOLIDWORKS 接口":"未检测到 SOLIDWORKS 接口")+"   ·   "+(Setup.R.bambuFound?"已找到 Bambu Studio":"未找到切片程序，可导出工程");
       open.Visible=File.Exists(Setup.Report);close.Visible=true;
@@ -83,6 +84,7 @@ namespace PbsSetup {
     marks[i].Text=passed?"已通过":i==at?(done?"需处理":"检查中"):"等待";
     marks[i].ForeColor=passed?Color.FromArgb(101,225,166):i==at?Color.FromArgb(255,203,134):muted;
    }
+   if(ok&&Setup.R.shortcut=="versioned")marks[4].Text="新版独立入口";
    if(ok&&Setup.R.shortcut=="kept-other")marks[4].Text="保留旧入口";
    if(ok&&Setup.R.shortcut=="unavailable")marks[4].Text="仅启动";
   }

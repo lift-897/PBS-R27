@@ -26,6 +26,11 @@ jobs:
           asset=PBS_R27_Beta_x64.zip
           jq -e --arg asset "$asset" '.asset == $asset' pin
           [[ "$tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-beta\.[0-9]+)?$ && "$sha" =~ ^[a-f0-9]{64}$ ]]
+          notes_sha=$(jq -er .notesSha256 pin)
+          [[ "$notes_sha" =~ ^[a-f0-9]{64}$ ]]
+          gh api "repos/$GH_REPO/contents/update-notes.json?ref=$tag" --jq .content | base64 -d > notes
+          [[ "$(sha256sum notes | cut -d ' ' -f 1)" == "$notes_sha" ]]
+          jq -e --arg tag "$tag" '.tag == $tag and (.notes | type == "array" and length >= 1 and length <= 10 and all(.[]; type == "string" and length > 0 and length <= 150))' notes >/dev/null
           gh api "repos/$GH_REPO/releases/tags/$tag" > release
           jq -e --arg tag "$tag" --arg hash "sha256:$sha" --arg asset "$asset" '
             .immutable == true and .draft == false and .tag_name == $tag and

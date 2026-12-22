@@ -14,7 +14,11 @@ import sys
 import tempfile
 import time
 import zipfile
+from types import SimpleNamespace
+from unittest.mock import patch
 
+os.environ["PBS_NO_STUDIO_OPEN"]="1"
+os.environ["PBS_NO_UPDATE_CHECK"]="1"
 HERE=Path(__file__).resolve().parent
 MCP=HERE/"pbs-r27"/"scripts"/"mcp_server.py"
 PREFIX="io.modelcontextprotocol/"
@@ -78,6 +82,25 @@ def device_matrix():
             if cfg["level"]!="geometry":
                 assert cfg["default"] in cfg["options"],cfg
     print("PASS 80 machine/tool/diameter combinations",flush=True)
+    # Exercise both adapters without network, downloading files or opening Explorer.
+    spec=importlib.util.spec_from_file_location("pbs_rpc",MCP)
+    rpc=importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(rpc)
+    release=dict(tag="v0.7.4-beta.1",sha256="a"*64)
+    helper=SimpleNamespace(request=lambda data: data)
+    with patch.dict(sys.modules,{"pbs_update":helper}):
+        for request in (dict(action="status"),dict(action="check"),dict(action="prepare",**release),
+                        dict(action="reveal",**release),dict(action="configure",enabled=False)):
+            data=request.copy()
+            if data["action"] in ("prepare","configure"):
+                data["confirmed"]=True
+            argv=rpc.command("pbs_update",data)
+            assert cli.main(cli.arguments(argv))==data
+        def broken(data):
+            raise OSError("offline")
+        helper.request=broken
+        assert cli.update_notice()["status"]=="failed"
+    print("PASS update actions, independent consent, offline fallback",flush=True)
 
 
 def run(tmp):
@@ -105,9 +128,16 @@ def run(tmp):
         assert info["protocolVersion"]=="2025-11-25"
         client.request("notifications/initialized",notify=True)
         tools=client.request("tools/list")["tools"]
-        assert {t["name"] for t in tools}=={"pbs_catalog","pbs_query","pbs_run","pbs_gui","pbs_statics","pbs_path_review"}
+        assert {t["name"] for t in tools}=={"pbs_catalog","pbs_query","pbs_preflight","pbs_update","pbs_run","pbs_gui","pbs_statics","pbs_path_review"}
         devices=client.call("pbs_catalog")
-        assert devices["strict_official_default"] is True
+        assert devices["strict_official_default"] is True and "update" in devices
+        for invalid in (dict(action="prepare",tag="v0.8.0",sha256="a"*64),
+                        dict(action="prepare",confirmed=False,tag="v0.8.0",sha256="a"*64),
+                        dict(action="prepare",confirmed=True,tag="v0.8.0",sha256="a"*64,url="https://example.invalid"),
+                        dict(action="reveal"),dict(action="check",confirmed=True),
+                        dict(action="configure",enabled=True),dict(approval="a"*64)):
+            client.request("tools/call",error=-32602,name="pbs_update",arguments=invalid)
+        assert client.run("pbs_update",action="status")["status"]=="disabled"
         strict=client.call("pbs_catalog",device="h2d-right",strict_official=True)
         compat=client.call("pbs_catalog",device="h2d-right",strict_official=False)
         assert strict["strict_official"] is True and compat["strict_official"] is False
@@ -125,7 +155,30 @@ def run(tmp):
                 str(models/"notes.txt"),str(models/"unknown.exe"),r"\\invalid\example\bad.zip","--help"]
         for path in denied:
             client.call("pbs_run",fail=True,path=path,to="list")
+        inspect=client.run("pbs_preflight",path=str(src),to="project",device="h2s")
+        assert inspect["status"]=="needs_confirmation" and inspect["plan"]["open_studio"] is True,inspect
+        assert inspect["plan"]["settings"]["strict_official"] and inspect["plan"]["profile"]["tower"] is not None
+        assert inspect["plan"]["guard"]=="report_only" and inspect["plan"]["skip_failed"] is False
+        assert inspect["plan"]["trust_sw"] is False and inspect["plan"]["holeEdits"]==0
+        assert not list((root/"ai-exports").glob("*"))
+        token=inspect["approval"]
+        client.request("tools/call",error=-32602,name="pbs_run",arguments=dict(approval=token,open_studio=False))
+        client.request("tools/call",error=-32602,name="pbs_preflight",arguments=dict(approval=token))
+        # Editing the source after the review must invalidate this one-shot ticket.
+        with src.open("ab") as fp:
+            fp.write(b"drift")
+        client.call("pbs_run",fail=True,approval=token)
+        shutil.copyfile(engine.ROOT/"sample.zip",src)
+        client.call("pbs_run",fail=True,approval=token)
+        assert len(list((root/"ai-jobs").glob("*/index.json")))==1
+        direct=client.run(path=str(src),to="stl")
+        assert direct["status"]=="needs_confirmation" and not direct["plan"]["open_studio"]
+        for args in (dict(sample=True),dict(sample=True,to="inspect"),dict(sample=True,device="h2s",to="plan")):
+            waiting=client.run(**args)
+            assert waiting["status"]=="needs_confirmation" and "job" not in waiting
         listing=client.run(path=str(src),device="a1-mini",diameter=.4,to="list")
+        assert listing["status"]=="needs_confirmation" and len(list((root/"ai-jobs").glob("*/index.json")))==1
+        listing=client.run(approval=listing["approval"])
         assert listing["status"]=="list" and listing["pieces"]==3,listing
         assert listing["strict_official"] is True
         query_plan=dict(job=listing["job"],revision=listing["revision"])
@@ -135,10 +188,16 @@ def run(tmp):
         specific=client.call("pbs_catalog",device="a1-mini",diameter=.4)
         assert specific["limits"][1:]==[180,180,180],specific
         changed=client.run(job=listing["job"],revision=listing["revision"],strict_official=False,to="list")
+        assert changed["status"]=="needs_confirmation" and not changed["plan"]["settings"]["strict_official"]
+        changed=client.run(approval=changed["approval"])
         assert changed["strict_official"] is False
         next_step=client.run(job=listing["job"],revision=changed["revision"],to="list")
+        assert next_step["status"]=="needs_confirmation" and client.call("pbs_query",job=listing["job"])==changed
+        next_step=client.run(approval=next_step["approval"])
         assert next_step["status"]=="list" and next_step["strict_official"] is False
         next_step=client.run(job=listing["job"],revision=next_step["revision"],strict_official=True,to="list")
+        assert next_step["status"]=="needs_confirmation"
+        next_step=client.run(approval=next_step["approval"])
         assert next_step["strict_official"] is True
         assert client.call("pbs_query",job=listing["job"],detail="settings")["settings"]["strict_official"] is True
         client.call("pbs_run",fail=True,job=listing["job"],revision=listing["revision"],to="list")
@@ -147,11 +206,15 @@ def run(tmp):
         stale=client.call("pbs_query",job=listing["job"])
         assert stale["status"]=="needs_input" and stale["revision"]==next_step["revision"]
         client.call("pbs_run",fail=True,job=listing["job"],revision=stale["revision"],to="list",part=["1:qty=2"])
-        assert client.run(job=listing["job"],revision=stale["revision"],to="list")["pieces"]==3
+        refresh=client.run("pbs_preflight",job=listing["job"],revision=stale["revision"],to="list")
+        assert refresh["status"]=="needs_confirmation"
+        assert client.run(approval=refresh["approval"])["pieces"]==3
         import trimesh
         beam=models/"梁打印件.stl"
         trimesh.creation.box([40,10,10]).export(beam)
         job=client.run(path=str(beam),device="h2s")
+        assert job["status"]=="needs_confirmation" and job["plan"]["to"]=="plan"
+        job=client.run(approval=job["approval"])
         query=dict(job=job["job"],revision=job["revision"],row=1,copy=1)
         preview=client.run("pbs_statics",**query,mode="preview",background=True)
         assert {"-X","+X"}<=set(preview["available"]) and "cells" not in preview
@@ -166,12 +229,18 @@ def run(tmp):
         client.call("pbs_path_review",fail=True,job=job["job"],revision=job["revision"])
         client.call("pbs_query",fail=True,job=listing["job"])
         client.call("pbs_run",fail=True,path=str(src),to="list")
-        print("PASS legacy handshake, 6 schemas, authorized area, revision and revocation",flush=True)
+        print("PASS legacy handshake, 8 schemas, authorized area, revision and revocation",flush=True)
 
         origin=client.call("pbs_query",job=ident)
         assert origin["status"]=="shared" and origin["strict_official"] is True
         updated=client.run(job=ident,revision=origin["revision"],part=["1:infill=39"],background=True,
-                           device="h2s",to="project")
+                           device="h2s",to="project",open_studio=False)
+        assert updated["status"]=="needs_confirmation" and updated["plan"]["changes"]["part"]==["1:infill=39"]
+        assert client.call("pbs_query",job=ident)==origin
+        token=updated["approval"]
+        updated=client.run(approval=token,background=True)
+        client.call("pbs_run",approval=token,fail=True)
+        assert updated["studioOpen"]["status"]=="skipped",updated
         assert updated["status"]=="project" and updated["plates"]==1,updated
         assert Path(updated["output"]).is_relative_to(root/"ai-exports")
         if os.environ.get("PBS_TEST_STUDIO"):

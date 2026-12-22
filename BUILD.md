@@ -1,4 +1,4 @@
-# 在 Windows x64 上从源码构建 PBS R27 0.7.2 beta.1
+# 在 Windows x64 上从源码构建 PBS R27 0.7.3 beta.1
 
 在源代码根目录打开 PowerShell 5.1 或 7。三个模式互相独立，选择符合目的的一项即可。脚本只把依赖安装到仓库内的虚拟环境，不修改系统 Python。
 
@@ -102,11 +102,11 @@ $pbs = Join-Path $appDir 'skills\pbs-r27\scripts\pbs.ps1'
 
 在项目根目录分别执行 `python -B src/test_storage.py` 和 `python -B src/test_packstore.py`。两项使用临时目录，不读写真实任务。用两个相同示例验证按内容去重、独立恢复及清理范围。测试工作盘断开、原始文件变化、空间不足和归档中断时，务必使用测试副本。
 
-## 准备 v0.7.2-beta.1 附件
+## 准备 v0.7.3-beta.1 附件
 
-在 src 下运行 `python -B -m unittest test_statics test_strict_official`，在根目录运行 `setup/Test-Connect-PBS.ps1`。本地构建结果未进行 Windows 发布者签名。未授权时禁止上传。
+在 src 下运行 `python -B -m unittest test_statics test_strict_official test_guard_limits test_pbs_update test_studio_open`，在根目录运行 `setup/Test-Connect-PBS.ps1`。本地构建结果未进行 Windows 发布者签名。未授权时禁止上传。
 
-发行包、README.pdf、PBS_R27_Skill.zip、PBS_R27_matrix.csv 与 SHA256SUMS.txt 应以实际发布页为准。先完成 ZIP，再将其名称、版本和 SHA-256 写入仓库根目录的 release-lock.json。这个文件不打入 ZIP，避免循环引用。同步更新 setup/Connect-PBS.ps1 的固定标签及 CI 测试。草稿中检查无用户模型或凭据，附件通过校验后才发布不可变版本。新版本必须使用新标签。见 [下载校验](INTEGRITY.md)。
+发行包、README.pdf、PBS_R27_Skill.zip、PBS_R27_matrix.csv 与 SHA256SUMS.txt 应以实际发布页为准。先完成 ZIP，再将其名称、版本和 SHA-256 写入仓库根目录的 release-lock.json。维护者还要将本次面向用户的纯文本改动逐条写到 update-notes.json，版本需与标签一致。用 Git 中实际提交的 UTF-8、LF 字节计算该文件的 SHA-256，写入 release-lock.json 的 notesSha256 字段。release-lock.json 不打入 ZIP，避免循环引用。同步更新 setup/Connect-PBS.ps1 的固定标签及 CI 测试。草稿中检查无用户模型或凭据，附件通过校验后才发布不可变版本。新版本必须使用新标签。见 [下载校验](INTEGRITY.md)。
 
 ## 依赖与常见问题
 

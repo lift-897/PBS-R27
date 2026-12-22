@@ -152,7 +152,7 @@ class SafetyTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 self.call('export', **dict(data, mode=mode, ticket=report['token']))
         with self.assertRaises(ValueError):
-            self.call('export', mode='project')
+            self.call('export', autoOpenStudio=False, mode='project')
         self.unpublished()
         self.call('export', mode='geometry')
         files = list(Path(self.app.result['path']).iterdir())
@@ -164,7 +164,7 @@ class SafetyTests(unittest.TestCase):
         report = self.call('safety')
         self.assertTrue(report['project'])
         self.assertFalse(report['print'])
-        self.call('export', mode='project', ticket=report['token'], confirmed=True)
+        self.call('export', autoOpenStudio=False, mode='project', ticket=report['token'], confirmed=True)
         validate_export(self.app, 'project')
 
     def test_failed_second_plate_returns_no_partial_result(self):

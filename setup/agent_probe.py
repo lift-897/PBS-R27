@@ -68,12 +68,20 @@ def mcp(opts):
             rpc("notifications/initialized")
             available = {t["name"] for t in rpc("tools/list")["tools"]}
             expected = set(TOOLS)
-            if init["serverInfo"].get("version") == "0.7.2":
+            if init["serverInfo"].get("version") in ("0.7.2", "0.7.3"):
                 expected.update({"pbs_statics", "pbs_path_review"})
+            if init["serverInfo"].get("version") == "0.7.3":
+                expected.update({"pbs_preflight", "pbs_update"})
             require(expected <= available, "missing tools")
             catalog = tool("pbs_catalog")
             require(catalog.get("models", 0) > 0 and "h2s" in catalog["devices"], "catalog failed")
-            data = tool("pbs_run", sample=True, device="h2s", diameter=0.4, to="plan", background=True)
+            if "pbs_preflight" in expected:
+                request = tool("pbs_preflight", sample=True, device="h2s", diameter=0.4, to="plan")
+                require(request.get("approval") and request.get("update",{}).get("status")=="disabled", "preflight failed")
+                require(tool("pbs_update", action="status").get("status")=="disabled", "offline check failed")
+                data = tool("pbs_run", approval=request["approval"])
+            else:
+                data = tool("pbs_run", sample=True, device="h2s", diameter=0.4, to="plan", background=True)
             while data.get("status") == "running":
                 time.sleep(0.5)
                 data = tool("pbs_query", operation=data["operation"])
@@ -89,7 +97,7 @@ def mcp(opts):
 
 def probe(root, result):
     work = Path(root).resolve()
-    opts = dict(env=dict(os.environ, SWPRINT_DATA=str(work), TMP=str(work), TEMP=str(work)),
+    opts = dict(env=dict(os.environ, PBS_NO_STUDIO_OPEN='1', PBS_NO_UPDATE_CHECK='1', SWPRINT_DATA=str(work), TMP=str(work), TEMP=str(work)),
                 cwd=SCRIPTS, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
                 text=True, encoding="utf-8", creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
     try:

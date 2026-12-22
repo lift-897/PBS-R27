@@ -1,5 +1,6 @@
 {
-  "tag": "v0.7.2-beta.1",
+  "tag": "v0.7.3-beta.1",
   "asset": "PBS_R27_Beta_x64.zip",
-  "sha256": "d43c3490c8acef1da0fa3eef4ff2bb7444c2508a48c0e1660118af64e03b6f58"
+  "sha256": "7ad4b267a4c5375d29a4fadf6545965abd0310d00191ab65b9e24f3f681bbc22",
+  "notesSha256": "c4a44fd251f2628c8f564aa80ae82fae33c7fc08bf6646efc369e24d187ac2d3"
 }

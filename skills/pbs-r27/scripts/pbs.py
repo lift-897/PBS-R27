@@ -2,6 +2,12 @@
 from collections import Counter
 from pathlib import Path
 import argparse
+import hashlib
+import shutil
+import stat
+import tempfile
+import time
+import zipfile
 import json
 import os
 import re
@@ -53,6 +59,41 @@ def device_key(value):
     return {"x1c":"x1-carbon", "a1mini":"a1-mini"}.get(slug,slug)
 
 
+def update(a):
+    # The updater owns the repository, destination and verification. Do not
+    # accept a caller-provided URL, executable path, or project approval here.
+    action=a.action
+    need(a.confirmed==(action in ("configure","prepare")), "配置或准备更新需要用户独立同意后传入 --confirmed。")
+    need((a.enabled is not None)==(action=="configure"), "仅 configure 需提供 --enabled on/off。")
+    data=dict(action=action)
+    if a.confirmed:
+        data['confirmed']=True
+    if action in ("prepare","reveal"):
+        need(re.fullmatch(r"v[0-9]+(?:\.[0-9]+){2}(?:-[A-Za-z0-9]+(?:[.-][A-Za-z0-9]+)*)?",a.tag or "")
+             and re.fullmatch("[0-9a-f]{64}",a.sha256 or ""), "需要更新检查返回的完整 tag 和 sha256。")
+        data.update(tag=a.tag,sha256=a.sha256)
+    else:
+        need(a.tag is None and a.sha256 is None,"仅 prepare 或 reveal 接受 tag 和 sha256。")
+    if action=="configure":
+        data["enabled"]=a.enabled=="on"
+    import pbs_update
+    return pbs_update.request(data)
+
+
+def update_notice():
+    # A release check is informational. It must never invalidate an approved
+    # plan, change a running engine, or prevent offline CAD work.
+    try:
+        import pbs_update
+        info=pbs_update.request({"action":"status"})
+        notice=fields(info,"status","enabled","current","tag","message","sha256","size")
+        if info.get("notes"):
+            notice["notes"]=[str(line)[:160] for line in info["notes"][:3]]
+        return notice
+    except Exception:
+        return dict(status="failed",message="暂时无法读取更新状态，不影响模型处理。")
+
+
 def catalog(a):
     import engine
     app = engine.Engine()
@@ -101,10 +142,17 @@ class Parser(argparse.ArgumentParser):
         raise ValueError(message)
 
 
-def arguments():
+def arguments(argv=None):
+    argv=list(sys.argv[1:] if argv is None else argv)
     top = Parser(description="PBS R27 | local AI bridge", allow_abbrev=False)
     cmds = top.add_subparsers(dest="command", required=True)
     cmds.add_parser("doctor")
+    u=cmds.add_parser("update",allow_abbrev=False)
+    u.add_argument("--action",choices=("check","status","configure","prepare","reveal"),default="status")
+    u.add_argument("--enabled",choices=("on","off"))
+    u.add_argument("--tag")
+    u.add_argument("--sha256")
+    u.add_argument("--confirmed",action="store_true")
     for command in ("materials","catalog"):
         m = cmds.add_parser(command, allow_abbrev=False)
         m.add_argument("--device", type=device_key, choices=DEVICES, default="h2d-right" if command=="materials" else None)
@@ -140,7 +188,7 @@ def arguments():
     r.add_argument("path", nargs="?")
     r.add_argument("--sample", action="store_true")
     r.add_argument("--job")
-    r.add_argument("--to", choices=("list", "inspect", "plan", "project", "stl"), default="plan")
+    r.add_argument("--to", choices=("list", "inspect", "plan", "project", "stl"))
     r.add_argument("--revision")
     r.add_argument("--device", type=device_key, choices=DEVICES)
     r.add_argument("--diameter",type=float,choices=(.2,.4,.6,.8))
@@ -160,14 +208,26 @@ def arguments():
         r.add_argument("--"+key)
     for key in ("part", "hole", "recover", "guard"):
         r.add_argument("--"+key, action="append", default=[])
-    a = top.parse_args()
+    r.add_argument("--open-studio",choices=("on","off"))
+    r.add_argument("--skip-failed",action="store_true",help="仅允许跳过已识别的逐件几何分析失败。")
+    cmds.add_parser("preflight",parents=[r],add_help=False,allow_abbrev=False)
+    r.add_argument("--approval")
+    a = top.parse_args(argv)
     if a.command=="statics":
         inputs = (a.mesh_id,a.fixed,a.load,a.force,a.e,a.nu)
         if a.mode=="preview":
             need(all(x is None for x in inputs),"预览只选任务、行号、副本和网格。求解请指定 --mode solve。")
         else:
             need(all(x is not None for x in inputs),"求解需提供预览 meshId、固定面、载荷面、三轴力 N、弹性模量 MPa 和泊松比。")
-    if a.command == "run":
+    if a.command in ("run","preflight"):
+        if getattr(a,"approval",None) is not None:
+            need((len(argv)==2 and argv[1].startswith("--approval=")) or
+                 (len(argv)==3 and argv[1]=="--approval"), "确认后只传 approval，修改设置需重新预检。")
+            return a
+        a._argv=argv
+        a.to=a.to or ("project" if a.command=="preflight" else "plan")
+        need(a.open_studio is None or a.to=="project","仅导出可编辑工程时可选择打开 Bambu Studio。")
+        need(not a.skip_failed or a.to in ("project","stl","plan"),"仅排盘或导出时可跳过逐件分析失败。")
         need(sum(bool(x) for x in (a.path, a.job, a.sample)) == 1, "指定文件、--sample 或 --job 三选一。")
         need(a.gap is None or 10 <= a.gap <= 45, "间距 10–45 mm。")
         need(a.infill is None or 0 <= a.infill <= 100, "填充率 0–100。")
@@ -276,6 +336,8 @@ def numbered(rows, key):
 def configure(app, a, fresh):
     import layout
     job = app.p
+    if a.open_studio is not None:
+        app.pref["autoOpenStudio"]=a.open_studio=="on"
     opt = job["settings"].copy()
     if a.strict_official is not None:
         opt["strict_official"] = a.strict_official == "on"
@@ -426,6 +488,10 @@ def detail_view(app, a):
         summary.update(status="needs_input", reason=reason)
 
     def finish():
+        if summary["status"]=="needs_input":
+            summary["blockers"]=list(dict.fromkeys([summary["reason"]]+[
+                (f"第 {v['row']} 行 " if "row" in v else "")+str(v.get("block") or v.get("error") or v.get("preset"))[:180]
+                for v in issues if v.get("block") or v.get("error") or v.get("preset")]))[:8]
         if flags:
             summary["attention"] = list(dict.fromkeys(flags))
         if issues:
@@ -465,6 +531,11 @@ def detail_view(app, a):
             n, keys = expr.split(":")
             pid = numbered(job["parts"], n)["id"]
             choices.setdefault(pid,[]).extend(keys.split(","))
+        if hasattr(a,"expected"):
+            actual=[dict(row=rows[pid],**fields(choice,"key","before","after"))
+                    for pid,keys in choices.items() for choice in app.plates["risks"][pid]["proposals"]
+                    if choice["key"] in keys]
+            need(sorted(actual,key=packed)==a.expected["guards"],"排盘后的建议已变化，请重新核对。")
         app.action("guard",dict(key=job["key"],fields=choices))
     import layout
     for n,tray in enumerate(app.items,1):
@@ -476,7 +547,7 @@ def detail_view(app, a):
                 row=rows[t["part"]], file=Path(t["path"]).name, hash=app._plan_files[t["path"]],
                 **fields(t,"id","copy","face","rotation")))
     for pid,r in app.plates["risks"].items():
-        risks.append(dict(row=rows[pid],**fields(r,"level","reasons","proposals","selected","area","overhang")))
+        risks.append(dict(row=rows[pid],**fields(r,"level","reasons","proposals","advisory","checks","selected","area","overhang")))
     issues.extend(dict(note=x) for x in app.plates["warnings"])
     summary["plates"] = len(app.items)
     summary["risk"] = dict(Counter(x["level"] for x in risks))
@@ -526,7 +597,8 @@ def detail_view(app, a):
         mass.extend(dict(row=rows[r["part"]],**fields(r,"qty","plate","net")) for r in app.mass["rows"])
         issues.extend(dict(note=x) for x in app.mass["warnings"])
     if a.to in ("project","stl"):
-        if (review or any(not p["selected"] and (p.get("error") or p.get("plan_error")) for p in job["parts"])) and not (a.selected_only or a.select):
+        if (review or any(not p["selected"] and (p.get("plan_error") or p.get("blocked") or
+                (p.get("error") and not (a.skip_failed and p.get("path")))) for p in job["parts"])) and not (a.selected_only or a.select):
             stop("有待定或失败款未纳入。先核对范围，确认只需已选件后加 --selected-only。")
         elif a.to=="project" and not report["project"]:
             stop("模板核验未通过。查 issues，仅允许 --to stl。")
@@ -550,17 +622,24 @@ def detail_view(app, a):
                  all((root/f).is_file() and not f.endswith(".gcode.3mf") for f in files), "输出不完整。")
             summary["output"] = str(root / files[0] if len(files)==1 else root)
             summary["files"] = len(files)
+            if a.to=="project":
+                summary["studioOpen"]=result.get("studioOpen",dict(status="unavailable",message="当前引擎没有返回启动状态。"))
     return finish()
 
 def run(a,folder):
     # The application resolves DATA at import time.
     os.environ["SWPRINT_DATA"] = str(folder)
     import engine
+    if hasattr(a,"expected"):
+        engine.DATA=folder  # Replace the isolated preflight workspace before import.
     need(engine.ROOT==HOME/"app" and engine.DATA==folder, "请使用 PBS R27 随附运行环境。")
     if a.strict_official=="on" or (not a.job and a.strict_official is None):
         need(strict_mode(engine.base_config()), "当前引擎不支持严格官方参数，请升级 PBS 完整包。")
     if not a.job:
         bridge.snapshot(BASE,folder)
+
+    if hasattr(a,"expected"):
+        need(digest(folder/"preferences.json")==a.expected["runningPreferences"],"设置已更新，请重新预检。")
 
     class Session(engine.Engine):
         def analyze(self, parts, force=False):
@@ -572,6 +651,8 @@ def run(a,folder):
         idx, jobfile = index(folder)
         if a.revision is not None or MCP:
             need(a.revision and a.revision == idx["summary"].get("revision"),"版本已失效。请先读取最新摘要，核对后重试。")
+        if hasattr(a,"expected"):
+            need(a.expected["job"]==digest(jobfile),"任务已变化，请重新预检。")
         if idx["digest"] != digest(jobfile):
             need(a.to=="list" and not any((a.select,a.include,a.exclude,a.part,a.device,a.diameter,a.material,
                  a.infill is not None,a.gap is not None,a.support,a.nest,a.strict_official)), "任务在窗口中有更改。先 run --job 编号 --to list 刷新。")
@@ -596,6 +677,10 @@ def run(a,folder):
         for pid,mode in targets:
             app.action("recover",dict(key=app.p["key"],id=pid,mode=mode))
     configure(app,a,not a.job or a.assembly is not None)
+    if hasattr(a,"expected"):
+        m=app.p["settings"]["machine"]
+        need(digest(app.base_template(m))==a.expected["base"] and digest(app.template(m))==a.expected["template"],
+             "模板发生变化，请重新预检。")
     if a.to!="list":
         native = [p for p in app.p["parts"] if p["selected"] and not p.get("path") and not p.get("blocked")]
         if native and not a.trust_sw:
@@ -604,7 +689,17 @@ def run(a,folder):
             if native:
                 need(app.sw, "此电脑未检测到 SOLIDWORKS。可提供 STEP / STL。")
             app.action("analyze",dict(trust=bool(a.trust_sw)))
+    skipped=[]
+    if a.skip_failed:
+        # Only per-row analysis errors may be waived. Never bypass missing CAD
+        # consent, invalid geometry edits, placement, access or safety checks.
+        for row,p in enumerate(app.p["parts"],1):
+            if p["selected"] and p.get("error") and p.get("path") and not p.get("blocked"):
+                p["selected"]=False
+                skipped.append(row)
     info = detail_view(app,a)
+    if skipped:
+        info["summary"]["skippedRows"]=skipped
     if a.job:
         info["access"]=idx.get("access")
     elif a.sample:
@@ -712,7 +807,276 @@ def path_review(a,folder,idx,path):
     return result
 
 
+# The ticket binds a short-lived plan, not a human identity. The calling
+# assistant must obtain explicit consent before submitting it back to PBS.
+VALID_SECONDS = 900
+
+
+def approval_root():
+    root=BASE/"ai-preflight"
+    need(root.resolve()==root, "预检目录异常。")
+    root.mkdir(parents=True,exist_ok=True)
+    return root
+
+
+def packed(data):
+    return json.dumps(data,sort_keys=True,ensure_ascii=False,allow_nan=False,separators=(",",":")).encode("utf8")
+
+
+def inspect_source(path):
+    """Hash without extracting archives, loading CAD, or following linked files."""
+    import importer
+    files={}
+    types=Counter()
+    size=0
+
+    def add(name, length):
+        nonlocal size
+        ext=Path(name).suffix.lower()
+        if ext in importer.TYPES:
+            size+=length
+            types[ext]+=1
+            need(size<=importer.MAX_BYTES and types.total()<=importer.MAX_FILES,"模型过多或过大，请拆分任务。")
+
+    if path.is_dir():
+        for here,dirs,names in os.walk(path,followlinks=False):
+            here=Path(here)
+            dirs[:]=[n for n in dirs if not importer._reparse(here/n)]
+            for name in names:
+                f=here/name
+                if f.suffix.lower() not in importer.TYPES or importer._reparse(f):
+                    continue
+                need(f.resolve().is_relative_to(path) and f.is_file(),"模型目录已变化，请重新预检。")
+                add(name,f.stat().st_size)
+                files[str(f.relative_to(path))]=digest(f)
+    else:
+        need(path.stat().st_size<=importer.MAX_BYTES,"源文件过大，请拆分任务。")
+        if path.suffix.lower()==".zip":
+            with zipfile.ZipFile(path) as z:
+                need(len(z.infolist())<=50000,"压缩包条目过多，请移除无关文件。")
+                seen=set()
+                for entry in z.infolist():
+                    need(not stat.S_ISLNK(entry.external_attr >> 16),"请先移除 ZIP 中的符号链接。")
+                    if entry.is_dir():
+                        continue
+                    need(not entry.flag_bits&1,"不支持加密 ZIP，请先解密。")
+                    rel=importer._relative(importer._name(entry))
+                    if rel.suffix.lower() not in importer.TYPES or rel.name.startswith(("~$","._")) or "__MACOSX" in rel.parts:
+                        continue
+                    key=str(rel).casefold()
+                    need(key not in seen,"压缩包有同名文件，请检查大小写或重复条目。")
+                    seen.add(key)
+                    add(rel,entry.file_size)
+        else:
+            add(path.name,path.stat().st_size)
+        files[path.name]=digest(path)
+    return types,hashlib.sha256(packed(files)).hexdigest()
+
+
+def review_plan(a,folder,stage):
+    """Resolve preferences and requested changes using the desktop engine in a private copy."""
+    import engine, safety, importer
+    need(engine.ROOT==HOME/"app","请使用 PBS R27 随附运行环境。")
+    engine.DATA=stage
+    origin=folder or BASE
+    bridge.snapshot(origin,stage)
+    app=engine.Engine()
+    app.task=stage/"review"
+    app.task.mkdir()
+    stamp=dict(preferences=digest(stage/"preferences.json"),engine={x.name:digest(x) for x in engine.ROOT.glob("*.py")},
+               adapter=digest(Path(__file__)))
+    stamp["runningPreferences"]=digest(folder/"preferences.json") if folder else stamp["preferences"]
+    if folder:
+        idx,path=index(folder)
+        need(a.revision and a.revision==idx["summary"].get("revision"),"任务版本已变化，请先查询最新摘要并重新预检。")
+        actual=digest(path)
+        if actual!=idx["digest"]:
+            need(a.to=="list" and not any((a.select,a.include,a.exclude,a.part,a.device,a.diameter,a.material,
+                 a.infill is not None,a.gap is not None,a.support,a.nest,a.strict_official,a.selected_only)),
+                 "窗口已修改任务。请仅用 job、revision 和 to=list 预检刷新清单，确认后再核对行号。")
+        stamp.update(index=digest(folder/"index.json"),job=actual)
+        app.p=read(path)
+        app.p["settings"].setdefault("strict_official",False)
+        for f in path.parent.glob("filament-*.json"):
+            need(f.resolve()==f,"任务耗材路径异常。")
+            shutil.copyfile(f,app.task/f.name)
+        _,stamp["source"]=inspect_source(path.parent)
+        source=dict(job=a.job,revision=a.revision,rows=len(app.p["parts"]))
+    else:
+        app.p=dict(key="preview",settings=engine.base_config(),parts=[])
+        path=engine.ROOT/"sample.zip" if a.sample else Path(a.path)
+        counts,stamp["source"]=inspect_source(path)
+        need(set(counts)&(importer.NEUTRAL|importer.SOLIDWORKS),"未找到可导入的模型文件。")
+        source=dict(path="PBS 内置示例" if a.sample else str(path),files=dict(counts))
+    configure(app,a,not a.job or a.assembly is not None)
+    opt=app.p["settings"]
+    m,n=opt["machine"],opt["nozzle"]
+    device=next(key for key,value in DEVICES.items() if value==(m,n))
+    profile=output_scope(app.profile(m))
+    stamp.update(base=digest(app.base_template(m)),template=digest(app.template(m)))
+    blocked=[]
+    notes=[]
+    selected=[p for p in app.p["parts"] if p["selected"]]
+    required_native=(any(not p.get("path") and not p.get("blocked") for p in selected) if folder else
+                     not set(counts)&importer.NEUTRAL)
+    if not folder and a.to!="list" and not required_native and not a.trust_sw and set(counts)&importer.SOLIDWORKS:
+        notes.append("同时含中性模型和原生 CAD。如有选中款缺少对应模型会停止，确认时请一并决定是否信任 SW 转换。")
+    if a.to!="list" and required_native and not a.trust_sw:
+        blocked.append("需转换原生 CAD。请核实文件来源，可信时可在新预检中选择 trust_sw，或改用 STEP/STL。")
+    if (a.trust_sw or (a.to!="list" and required_native)) and not app.sw:
+        blocked.append("未检测到 SOLIDWORKS，请改用 STEP/STL。")
+    if a.guard and strict_mode(opt):
+        blocked.append("严格官方参数禁止写入防炒面建议，移除 guard 后可保留只读分析。")
+    elif a.guard:
+        requested=[]
+        for expr in a.guard:
+            row,keys=expr.split(":")
+            for key in keys.split(","):
+                item=next((p for risk in idx.get("risks",[]) if risk["row"]==int(row)
+                           for p in risk["proposals"] if p["key"]==key),None)
+                if not item:
+                    blocked.append(f"第 {row} 行没有可写入的 {key} 建议，请先排盘并查看 risks。")
+                else:
+                    requested.append(dict(row=int(row),**fields(item,"key","before","after")))
+        stamp["guards"]=sorted(requested,key=packed)
+    if profile["level"]=="geometry":
+        trust=dict(project=False,issues=[profile["reason"]])
+        cfg={}
+    else:
+        cfg,trust=safety.audit(app)
+    if not trust["project"]:
+        profile.update(level="geometry",reason=safety.restriction(trust))
+        if a.to=="project":
+            blocked.append(profile["reason"])
+    elif trust.get("issues"):
+        notes.extend(trust["issues"][:3])
+    if a.mass=="sliced" and not trust.get("preview"):
+        blocked.append("此预设不支持临时切片估重。")
+    studio=Path(app.pref.get("studio") or "")
+    installed=studio.is_file()
+    if installed:
+        st=studio.stat()
+        stamp["studio"]=[str(studio.resolve()),st.st_size,st.st_mtime_ns]
+    auto=a.to=="project" and app.pref.get("autoOpenStudio",True) is True
+    if auto and not installed:
+        notes.append("未找到 Bambu Studio，若工程通过核验将保留文件和路径，无法自动打开。")
+    if a.assembly is not None:
+        numbered(app.p["roots"],a.assembly)
+        notes.append("重新读取总装后将按装配用量重建清单，原逐件设置会重置。")
+    if a.recover:
+        for action in a.recover:
+            row,mode=action.split(":")
+            numbered(app.p["parts"],row)
+            need(mode in ("split","merge"),"多实体仅支持 split 或 merge。")
+        notes.append("多实体处理会改变清单和行号，数量以重新分析后的清单为准。")
+    if a.to in ("plan","project","stl"):
+        notes.append("排盘时再核实几何、空间、风险及数量。未通过则停止，不切换模式、不上机。")
+    changes={k:v for k,v in fields(vars(a),"select","include","exclude","part","hole","guard","recover","assembly").items() if v}
+    if "guards" in stamp:
+        changes["guardValues"]=stamp["guards"]
+    if folder and a.assembly is None:
+        source.update(selected=len(selected),pieces=sum(p["qty"] for p in selected),
+                      pending=sum(not p["selected"] and p["state"]=="review" for p in app.p["parts"]))
+        if source["pending"] and not (a.selected_only or a.select) and a.to in ("project","stl"):
+            blocked.append("有待定款，需核对范围或明确只导出已选件 selected_only。")
+    fresh=not folder or a.assembly is not None
+    if fresh:
+        fill=a.infill if a.infill is not None else (app.default_infill(opt) if cfg else None)
+        support=a.support or "inherit"
+    else:
+        fill=sorted({p["infill"] for p in selected})
+        support=sorted({p["support"] for p in selected})
+    edits=sum(bool(h.get("delta") or h.get("target")) for p in selected for h in (p.get("geo") or {}).get("holes",[]))
+    plan=dict(source=source,to=a.to,device=device,settings=opt,limits=machines.limits(m,n),exclude=machines.MODELS[m]["exclude"],
+              profile=profile,templateId=stamp["template"][:12],templateVerified=bool(trust["project"]),
+              process=fields(cfg,"print_settings_id","wall_loops","top_shell_layers","bottom_shell_layers",
+                             "brim_type","brim_width","support_threshold_angle","support_on_build_plate_only"),
+              verifiedFields={v["key"]:v["after"] for v in trust.get("fields",[]) if v.get("source")!="建议"},
+              compatibility=[v for v in trust.get("changes",[]) if v.get("source")=="建议"],
+              infill=fill,support=support,selected_only=bool(a.selected_only or a.select),skip_failed=a.skip_failed,
+              holeEdits=edits,guard="explicit" if a.guard else "report_only",trust_sw=a.trust_sw,
+              swInstalled=bool(app.sw),mass=a.mass,changes=changes,open_studio=auto,studioInstalled=installed,
+              out=app.pref["out"] if a.to in ("project","stl") else None)
+    if not fresh:
+        plan["perPart"]=dict(orientation=dict(Counter(p["orientation"] for p in selected)),
+                             customPoses=sum(bool(p.get("poses")) for p in selected),
+                             cuts=sum(bool(p.get("cut")) for p in selected))
+    labels={"inherit":"沿用模板","normal":"普通","tree":"树状","off":"关闭","auto":"自动"}
+    targets={"project":"可编辑 3MF","stl":"几何 STL","plan":"排盘","inspect":"分析","list":"列清单"}
+    support_text="、".join(labels.get(v,v) for v in (support if isinstance(support,list) else [support]))
+    fill_text="、".join(f"{v}%" for v in (fill if isinstance(fill,list) else [fill]) if v is not None)
+    scope=(f"任务 {a.job} · 已选 {len(selected)} 款" if folder else source["path"])
+    brief=[scope,f"{device} · {opt['diameter']} mm · {profile['material']} · {'严格官方' if strict_mode(opt) else '兼容模式'}",
+           (f"{profile['name']} · 层高 {profile['layer']} mm · 填充 {fill_text} · 支撑 {support_text}（模板 {profile['support']}）"
+            if cfg else "仅几何模式，无可用工艺模板"),
+           f"间距 {opt['gap']:g} mm · " + ("允许套排" if opt["nest"] else "关闭套排") + " · " +
+           ("按已选件处理" if plan["selected_only"] else "待定件阻止导出") + " · " +
+           ("仅跳过逐件几何分析失败" if a.skip_failed else "失败停止"),
+           ("允许 SW 转换" if a.trust_sw else "不调用 SW") + f" · 已设改孔 {edits} 处 · " +
+           ("按清单写入防炒面设置" if a.guard else "防炒面只提示"),
+           f"{targets[a.to]} · " + ("完成后请求 Bambu Studio 打开首盘" if auto else "不自动打开") + " · 不上机"]
+    if plan["out"]:
+        brief.append("输出至 "+plan["out"])
+    if changes:
+        brief.append("逐项操作 "+packed(changes).decode())
+    return dict(plan=plan,brief=brief,notes=notes,blockers=blocked,releaseBlocked=True),stamp
+
+
+def preflight(a,folder,approved=None):
+    root=approval_root()
+    import engine
+    previous=engine.DATA
+    try:
+        with tempfile.TemporaryDirectory(dir=root) as tmp:
+            review,stamp=review_plan(a,folder,Path(tmp))
+    finally:
+        engine.DATA=previous
+    signature=hashlib.sha256(packed([review,stamp])).hexdigest()
+    if approved:
+        need(not review["blockers"] and signature==approved["signature"],"预检后模型、任务、引擎或设置已变化，请重新预检并确认。")
+        a.expected=stamp
+        return
+    review["update"]=update_notice()
+    if review["blockers"]:
+        return dict(review,status="needs_input",reason=" ".join(review["blockers"]))
+    now=time.time()
+    for old in root.glob("*.json"):
+        try:
+            if re.fullmatch("[a-f0-9]{64}",old.stem) and old.resolve()==old and old.stat().st_mtime < now-VALID_SECONDS:
+                old.unlink()
+        except OSError:
+            pass
+    data=packed(dict(argv=a._argv,mcp=MCP,nonce=secrets.token_hex(16),expires=now+VALID_SECONDS,signature=signature))
+    token=hashlib.sha256(data).hexdigest()
+    with (root/(token+".json")).open("xb") as f:
+        f.write(data)
+    return dict(review,status="needs_confirmation",approval=token,validSeconds=VALID_SECONDS,
+                reason="请向用户展示来源、设置、变更和输出位置，明确同意后仅回传 approval。此编号不能代替真人同意。")
+
+
+def consume(token):
+    need(re.fullmatch("[0-9a-f]{64}",token),"无效的预检编号。")
+    path=approval_root()/(token+".json")
+    msg="预检已过期、已执行或已改变，请重新预检。"
+    need(path.resolve()==path and path.is_file(),msg)
+    try:
+        data=path.read_bytes()
+        path.unlink()  # Only one contender can remove it and proceed.
+    except OSError:
+        raise ValueError(msg)
+    need(hashlib.sha256(data).hexdigest()==token,msg)
+    record=json.loads(data)
+    need(record["mcp"]==MCP and time.time()<record["expires"],msg)
+    a=arguments(record["argv"])
+    need(a.command in ("preflight","run") and not getattr(a,"approval",None),msg)
+    a.command="run"
+    return a,record
+
+
 def main(a):
+    approved=None
+    if getattr(a,"approval",None) is not None:
+        a,approved=consume(a.approval)
     if MCP and getattr(a,"out",None):
         bridge.authorized(BASE,a.out,output=True)
     if a.command=="doctor":
@@ -721,9 +1085,14 @@ def main(a):
         studio=read(p).get("studio") if p.exists() else engine.detect()
         return dict(bridge=2, engine="0.7", releaseBlocked=True, sw=engine.cad_present(), studio=Path(studio or "").is_file(),
                     models=len(machines.MODELS), tools=len(DEVICES), outputs=["project","stl"])
+    if a.command=="update":
+        return update(a)
     if a.command in ("materials","catalog"):
-        return catalog(a)
-    if a.command=="run" and not a.job:
+        result=catalog(a)
+        if a.command=="catalog" and not a.device:
+            result["update"]=update_notice()
+        return result
+    if a.command in ("preflight","run") and not a.job:
         if a.path:
             if MCP:
                 a.source_root=bridge.authorized(BASE,a.path)
@@ -731,6 +1100,10 @@ def main(a):
             need(f.exists(), "找不到指定的模型或文件夹。")
             need(not STORE.is_relative_to(f) and not f.is_relative_to(STORE), "请单独指定源模型文件夹。")
             a.path=str(f)
+        if approved:
+            preflight(a,None,approved)
+        elif a.command=="preflight" or MCP:
+            return preflight(a,None)
         folder = STORE/secrets.token_hex(6)
         need(folder.resolve()==folder,"AI 任务路径异常。")
         folder.mkdir(parents=True)
@@ -740,6 +1113,11 @@ def main(a):
         if MCP and a.job:
             idx,_=index(folder)
             bridge.check_access(BASE,idx)
+        if a.job and a.command in ("preflight","run"):
+            if approved:
+                preflight(a,folder,approved)
+            elif a.command=="preflight" or MCP:
+                return preflight(a,folder)
         if a.command=="run":
             # Changing an existing stock writes a derived file before the geometry checks.
             # Restore the previous preset if a later operation fails before job persistence.
@@ -750,11 +1128,15 @@ def main(a):
                 saved = {p:p.read_bytes() for p in file.parent.glob("filament-*.json")}
             try:
                 return run(a,folder)
-            except Exception:
+            except Exception as exc:
                 if saved and original==digest(file):
                     for p,b in saved.items():
                         if not p.exists() or p.read_bytes()!=b:
                             p.write_bytes(b)
+                if approved:
+                    reason=str(exc)[:300] or type(exc).__name__
+                    return dict(status="needs_input",reason=reason,blockers=[reason],releaseBlocked=True,
+                                note="已停止。请核对任务与导出目录，不要自动改设置重试。")
                 raise
         idx, path = index(folder)
         if a.command=="gui":
@@ -762,7 +1144,7 @@ def main(a):
         if digest(path)!=idx["digest"]:
             if MCP and getattr(a,"detail",None)=="summary":
                 return dict(job=a.job, status="needs_input", revision=idx["summary"]["revision"],
-                            reason="窗口已修改任务。只传 job、revision 和 to=list 刷新，再核对行号。")
+                            reason="窗口已修改任务。用 job、revision 和 to=list 重新预检，确认后刷新并核对行号。")
             raise ValueError("已变更。先 run --job 编号 --to list 刷新。")
         if a.command=="path-review":
             return path_review(a,folder,idx,path)

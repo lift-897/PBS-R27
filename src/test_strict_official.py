@@ -108,7 +108,7 @@ class StrictJob(unittest.TestCase):
         self.assertIsNone(self.app.items)
         self.assertIsNone(self.app.review)
         with self.assertRaisesRegex(ValueError,'失效'):
-            self.app.action('export',dict(ticket=req['token'],confirmed=True))
+            self.app.action('export',dict(ticket=req['token'],confirmed=True,autoOpenStudio=False))
         self.app.p['settings'].pop('strict_official')
         self.app.persist()
         self.app.action('open',dict(which=self.key))
@@ -129,7 +129,7 @@ class StrictJob(unittest.TestCase):
         self.assertTrue(trust['strict_official'])
         self.assertFalse(trust['project'] or trust['print'])
         with patch('slicer.export') as writer:
-            for op,args in [('export',dict(mode='project')),('weigh',dict(key=self.key,slice=True))]:
+            for op,args in [('export',dict(autoOpenStudio=False, mode='project')),('weigh',dict(key=self.key,slice=True))]:
                 with self.assertRaisesRegex(ValueError,'严格'):
                     self.app.action(op,args)
             writer.assert_not_called()
@@ -140,7 +140,7 @@ class StrictJob(unittest.TestCase):
         part = next(p for p in self.app.p['parts'] if p['selected'])
         change = dict(qty=part['qty'],selected=True,infill=38,support='normal',orientation='auto')
         self.app.action('plan',dict(key=self.key,updates={part['id']:change}))
-        self.app.action('export',dict(mode='project'))
+        self.app.action('export',dict(autoOpenStudio=False, mode='project'))
         folder = Path(self.app.result['path'])
         with ZipFile(next(folder.glob('*.3mf'))) as z:
             cfg = json.loads(z.read(slicer.SET))

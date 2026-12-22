@@ -26,7 +26,7 @@ def check(tmp):
     run(a,'open',which=key)
     assert a.profile('H2D')['material']=='Bambu ABS'
     run(a,'plan')
-    run(a,'export',mode='project')
+    run(a,'export',autoOpenStudio=False, mode='project')
     with zipfile.ZipFile(next(Path(a.result['path']).glob('*.3mf'))) as z:
         cfg=json.loads(z.read(slicer.SET))
         assert cfg['filament_type'][0]=='ABS'

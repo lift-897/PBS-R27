@@ -50,6 +50,10 @@ class Http(http.server.BaseHTTPRequestHandler):
    route=url.path[len(prefix):]
    if post:
     size=int(self.headers.get('Content-Length','0'))
+    if route=='api/update':
+     require(0<size<=2048 and self.headers.get_content_type()=='application/json','无效更新请求')
+     import pbs_update
+     return self.reply(pbs_update.request(json.loads(self.rfile.read(size))))
     if route=='upload':
      require(0<size<=2048*1024*1024 and not app.status['busy'],'文件超出 2 GB 或有任务运行中')
      name=Path(urllib.parse.unquote(self.headers.get('X-File',''))).name
@@ -68,7 +72,7 @@ class Http(http.server.BaseHTTPRequestHandler):
       uploads.pop(temp.name,None)
       discard_upload(temp,path)
       raise
-    require(route in ('storage','favorite','aiOpen','aiShare','aiAllow','aiRemove','import','sample','open','native','analyze','prepare3d','save','plan','rotate','export','home','template','restore','out','studio',
+    require(route in ('storage','favorite','autoOpenStudio','aiOpen','aiShare','aiAllow','aiRemove','import','sample','open','native','analyze','prepare3d','save','plan','rotate','export','home','template','restore','out','studio',
                       'statics','recover','handoff','cutPreview','cutApply','cutClear','guard','risk','weigh','stock','safety','previewPrint','releasePrint','cancelPrint') and size<12*1024*1024 and self.headers.get_content_type()=='application/json','无效任务')
     d=json.loads(self.rfile.read(size))
     if d.get('uploaded'):

@@ -60,7 +60,7 @@ def check(root):
     app.action('plan', data)
     assert app.plates and app.items
     assert trimesh.load_mesh(app.originals[pid]).is_volume
-    app.action('export', dict(data, mode='project'))
+    app.action('export', dict(data, autoOpenStudio=False, mode='project'))
     validate_export(app, 'project')
     if os.environ.get('PBS_TEST_STUDIO'):
         app.pref['studio'] = os.environ['PBS_TEST_STUDIO']

@@ -97,7 +97,7 @@ def check(root):
         assert p.get('nestedIn') == ring['id'], by_label
         assert max(abs(ring[axis]-p[axis]) for axis in ('x','y')) < 111, by_label
     print('PASS nested four parts on H2D N2, closest gap (mm)', verify_pose(app, solids))
-    run(app, 'export', mode='project')
+    run(app, 'export', autoOpenStudio=False, mode='project')
     validate_export(app, 'project')
     if os.environ.get('PBS_TEST_STUDIO'):
         app.pref['studio'] = os.environ['PBS_TEST_STUDIO']

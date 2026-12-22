@@ -227,6 +227,8 @@ def export(app, data):
     if mode=="geometry":
         clear(app)
         return raw_geometry(app)
+    auto_open=data.get("autoOpenStudio",app.pref.get("autoOpenStudio",True))
+    require(type(auto_open) is bool,"自动打开 Bambu Studio 选项无效。")
     # Offline tools may export bare editable projects. Masking a cavity
     # requires a current visual review. No branch publishes a printer file.
     if mode=="project" and "ticket" not in data:
@@ -242,6 +244,8 @@ def export(app, data):
                       releaseBlocked=True,releaseReason=slicer.RELEASE_BLOCK)
     app._write("project",Path(app.pref["out"]),cfg,masks,audit_record)
     clear(app)
+    import studio_open
+    app.result["studioOpen"]=studio_open.after_export(app,auto_open)
 
 
 def _masks(report,data):

@@ -81,7 +81,7 @@ function policyPicker(){
 function syncPolicy(){
  const strict=$('strictOfficial').checked,changing=strict!==strictOfficial(),o=job.settings;
  $('policyDetails').textContent=strict?
-  '仅用已核验的官方预设或内置参考模板。禁用 PBS 调参建议和耗材补值。核验失败仅可导出 STL。':
+  '仅用已核验的官方预设或内置参考模板。防炒面建议只读，不写入经验参数或补充耗材缺项。核验失败仅可导出 STL。':
   '可逐项勾选防炒面建议。耗材预设缺项时可能使用兼容补值，请在导出前逐项复核。';
  const alerts=[];
  if(strict&&state.pref.custom?.[o.machine]&&$('restore'))alerts.push('当前机型有外部模板。建议恢复内置参考模板后重新核验。');
@@ -91,26 +91,41 @@ function syncPolicy(){
  if($('templateHelp'))$('templateHelp').hidden=strict;
  if($('stockHelp'))$('stockHelp').hidden=!strict;
  $('yes').textContent=changing?'保存并切换模式':'保存设置';
- // Leaving this dialog for a file picker would discard the pending policy.
+ syncPrefActions(changing)
+}
+function syncPrefActions(changing=false){
+ const pending=changing||$('autoOpenStudio').checked!==(state.pref.autoOpenStudio!==false);
  for(const id of ['pickout','pickapp','restore','replace']){
   const b=$(id);if(!b)continue;
-  b.disabled=changing||id==='replace'&&strict;
-  b.title=changing?'请先保存或取消本次切换':b.disabled?'严格模式下不载入外部模板':''
+  b.disabled=pending||id==='replace'&&$('strictOfficial')?.checked;
+  b.title=pending?'请先保存或取消设置':b.disabled?'严格模式下不载入外部模板':''
  }
+}
+function studioChoice(once=false){
+ const help=once?'此选项仅影响本次导出。多盘只打开首盘，不发送打印。':'本机默认设置。仅限可编辑工程，多盘只打开首盘，不发送打印。';
+ return '<label class="studioChoice"><input type="checkbox" id="'+(once?'openStudioOnce':'autoOpenStudio')+'" '+(state.pref.autoOpenStudio!==false?'checked':'')+'><span><b>导出后打开 Bambu Studio</b><small>'+help+'</small>'+
+  (!state.pref.studio?'<small class="studioMissing">未找到切片程序。工程仍会保存，可在本机设置中指定程序。</small>':'')+'</span></label>'
 }
 function prefs(){
  const machine=job?.settings.machine||'H2D',p=state.pref,pr=job?onJob():state.profiles[machine];
  const d=job?jobDiameter():.4,legacy=['H2D','H2S'].includes(machine)&&d===.4;
  const geometry=pr.level==='geometry';
- modal(document.querySelector('.brand-name').textContent+' · 打印与本机设置','<div class="printSettings">'+policyPicker()+
+ modal(document.querySelector('.brand-name').textContent+' · 打印与本机设置','<div class="printSettings">'+policyPicker()+studioChoice()+
  '<div class="row"><b>'+esc(machine)+' · Ø'+d+' mm</b><div class="value">'+esc(pr.name||'未载入工艺模板')+'</div>'+(legacy?btn('replace','载入 3MF')+btn('restore','恢复'):'')+'</div>'+
  (geometry?'':note([pr.material,pr.bed,'层高 '+pr.layer,'模板填充 '+pr.infill+'% '+pr.pattern,'擦料塔 '+(pr.tower?'开':'关'),'支撑 '+pr.support].join(' · '),false))+
  (legacy?'<small id="templateHelp">仅导入可信的 Bambu Studio 全局工程设置和第一种耗材。忽略旧模型、对象覆盖和排布。支持 0.4 mm 标准范围、按层打印。</small>'+(job?'<small id="stockHelp">优先选内置参考模板中的 PLA Basic 或 ABS。外部模板和需要补值的材料不能用于严格模式导出。</small>':''):'')+
  (pr.level!=='slice'?note(eligibility(machine,d).reason):'')+
  (job?'<div class="fields">'+label('填充图案','pattern',patterns,job.settings.pattern)+range('最小间距 mm','gap',job.settings.gap,10,45)+range('材料单价 元/kg','price',job.settings.price,0,99999)+'</div><label class="nestControl"><input type="checkbox" id="enableNest" '+(job.settings.nest===false?'':'checked')+'> 利用通孔和开口区域套排小件</label><small>校验整个零件的垂直投影，保留最小间距。请在切片后复核支撑和 Brim。</small>':'')+
  '<div class="line"></div><div class="row"><b>输出目录</b><div class="value">'+esc(p.out)+'</div>'+btn('pickout','选择')+'</div><div class="row"><b>切片程序</b><div class="value">'+esc(p.studio||'未找到，请指定 bambu-studio.exe')+'</div>'+btn('pickapp','选择')+'</div><small>每次导出创建独立文件夹。新建任务的保存位置和缓存清理请到顶部「空间管理」查看。</small></div>',
- job?'保存设置':'完成',()=>{if(!job)return;for(let k of ['gap','price'])if(!$(k).value||!$(k).checkValidity()){$(k).reportValidity();return false}
- run('save',{settings:{...job.settings,strict_official:$('strictOfficial').checked,nest:$('enableNest').checked,pattern:$('pattern').value,gap:+$('gap').value,price:+$('price').value}})});
+ '保存设置',()=>{
+  const enabled=$('autoOpenStudio').checked;
+  if(!job){if(enabled!==(p.autoOpenStudio!==false))run('autoOpenStudio',{enabled});return}
+  for(let k of ['gap','price'])if(!$(k).value||!$(k).checkValidity()){$(k).reportValidity();return false}
+  run('save',{autoOpenStudio:enabled,settings:{...job.settings,strict_official:$('strictOfficial').checked,nest:$('enableNest').checked,pattern:$('pattern').value,gap:+$('gap').value,price:+$('price').value}})
+ });
+ $('autoOpenStudio').onchange=()=>job?syncPolicy():syncPrefActions();
+ $('close').insertAdjacentHTML('beforebegin',btn('updateEntry','版本与更新','soft'));
+ bind('updateEntry',updates.open);
  if(job){$('strictOfficial').onchange=$('allowSuggestions').onchange=syncPolicy;syncPolicy()}
  if(job&&geometry){$('pattern').parentNode.hidden=$('price').parentNode.hidden=true}
  bind('pickout',()=>pick('out'));bind('pickapp',()=>pick('studio'));bind('replace',()=>pick('template'));bind('restore',()=>run('restore',{machine}))
@@ -121,9 +136,11 @@ function results(){
  const all=r.stats;
  if(r.mode==='geometry')return modal('纯几何已导出',note('共 '+all.flatMap(a=>a.files).length+' 个独立 STL，仅含几何和单件朝向，不含机器指令、板上位置与工艺。须在可信切片器中重新设置。',false)+'<p>'+esc(r.path)+'</p>','打开输出目录',()=>openDir(r.path));
  const heading='可编辑工程已导出 · '+all.length+' 盘';
- modal(heading,(state.mass?.mode==='sliced'?massCards(state.mass):'')+
+ const opened=r.studioOpen,issue=['failed','unavailable'].includes(opened?.status);
+ modal(heading,(opened?.message?note(opened.message,issue):'')+(state.mass?.mode==='sliced'?massCards(state.mass):'')+
  all.map((a,i)=>'<h3>第 '+(i+1)+' 盘　'+(a.files.length?'可编辑工程':'未生成工程')+'</h3>'+(a.files.length?note(a.files.join('　'),false):'')+a.warnings.map(w=>note(w)).join('')).join('')+
- '<p>'+esc(r.path)+'</p>'+note('已停用上机文件导出。请在 Bambu Studio 重新切片，逐层复核首层、支撑和空驶路径。',false),'打开输出目录',()=>openDir(r.path))
+ '<p>'+esc(r.path)+'</p>'+note('已停用上机文件导出。请在 Bambu Studio 重新切片，逐层复核首层、支撑和空驶路径。',false),'打开输出目录',()=>openDir(r.path));
+ $('cancel').textContent='完成'
 }
 function openDir(s){if(host)host.postMessage('show:'+s);else prompt('输出目录',s)}
 function pick(type){
@@ -151,7 +168,7 @@ bind('native',native);bind('read',()=>checkSelection(false));bind('result',resul
 bind('top',()=>view?.top());bind('reset',()=>view?.reset());bind('plan',()=>checkSelection(true));bind('projectExport',()=>exportCheck('project'));bind('pathReview',()=>exportCheck('preview'));bind('noRelease',explainRelease);
 bind('notices',()=>modal('核对提示',warnings().map(w=>note(w)).join('')||note('没有其他识别异常。请确认数量与孔的用途。',false)));
 window.allowClose=()=>{if(locked){msg('任务运行中，请等待当前操作完成。');return false}if(dirty){msg('有未保存设置，已开始保存。完成后请再次关闭。');run('save');return false}return true};
-window.addEventListener('keydown',e=>{if(e.key==='Escape'&&pickingFace&&!$('dialog').open)turnMode(false);if(e.ctrlKey&&e.key.toLowerCase()==='s'&&job&&!$('dialog').open){e.preventDefault();run('save')}});
+window.addEventListener('keydown',e=>{if(document.querySelector('dialog[open]'))return;if(e.key==='Escape'&&pickingFace)turnMode(false);if(e.ctrlKey&&e.key.toLowerCase()==='s'&&job){e.preventDefault();run('save')}});
 // Single-stroke widths and angled corners are shared by both halves of the wordmark.
 // Keep the year sourced from the product name, including future seasons.
 function drawWordmark(){
@@ -184,6 +201,7 @@ async function init(){
   if(s.busy){busy('正在检查保存的零件和孔位');await waitDone()}
   await reload();
   host?.postMessage('ready');
+  updates.start();
  }catch(e){modal('界面加载失败',note(e.message))}
  finally{$('working').hidden=true;locked=false}
 }

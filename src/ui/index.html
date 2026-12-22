@@ -1,11 +1,15 @@
 <!doctype html>
-<html lang="zh-CN"><head><meta charset="utf-8"><meta name="color-scheme" content="dark"><meta name="viewport" content="width=device-width, initial-scale=1"><title>{{PRODUCT}} · 内测版 0.7.2</title><link rel="icon" type="image/png" href="brand.png"><link rel="stylesheet" href="style.css"><link rel="stylesheet" href="studio.css"><link rel="stylesheet" href="riskmap.css"><link rel="stylesheet" href="safety.css"><link rel="stylesheet" href="device.css"><link rel="stylesheet" href="storage.css"><link rel="stylesheet" href="statics.css"></head>
+<html lang="zh-CN"><head><meta charset="utf-8"><meta name="color-scheme" content="dark"><meta name="viewport" content="width=device-width, initial-scale=1"><title>{{PRODUCT}} · 内测版 0.7.3</title><link rel="icon" type="image/png" href="brand.png"><link rel="stylesheet" href="style.css"><link rel="stylesheet" href="studio.css"><link rel="stylesheet" href="riskmap.css"><link rel="stylesheet" href="safety.css"><link rel="stylesheet" href="device.css"><link rel="stylesheet" href="storage.css"><link rel="stylesheet" href="statics.css"></head>
 <body>
 <header>
 <button class="brand" id="brand" title="返回首页" aria-label="{{PRODUCT}} · 返回首页">
  <img class="brand-mark" src="brand.png" alt="" width="44" height="44" draggable="false">
- <span class="brand-name">{{PRODUCT}}</span><small>BETA 0.7.2</small>
+ <span class="brand-name">{{PRODUCT}}</span>
 </button>
+<div id="updateChip">
+ <button id="updateHub" type="button" title="版本与更新" aria-haspopup="dialog"><span id="buildLabel">BETA 0.7.3</span><b id="updateFlag" aria-live="polite" hidden></b></button>
+ <button id="muteUpdate" type="button" aria-label="本次启动不再提醒此版本" title="以后再说" hidden>✕</button>
+</div>
 <div id="project"></div>
 <div class="right">
  <button id="new"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M10 4v12M4 10h12"/></svg>导入</button>
@@ -51,8 +55,34 @@
 </div>
 <div id="toast" hidden></div>
 <dialog id="dialog"><div id="modal"></div></dialog>
+<dialog id="updateDialog" aria-labelledby="updateTitle">
+ <div class="row"><h2 id="updateTitle">版本与更新</h2><span class="spacer"></span><button class="flat" id="closeUpdate" aria-label="关闭版本与更新">✕</button></div>
+ <div class="updateBody">
+  <div class="updateSummary" role="status">
+   <small>当前版本　<span id="currentBuild"></span></small>
+   <h3 id="updateState"></h3><p id="updateMessage"></p>
+  </div>
+  <div id="releaseDetails" hidden>
+   <h3 id="updateTag"></h3>
+   <ul id="updateNotes"></ul>
+   <details id="digestInfo"><summary>安装包 SHA-256</summary><code id="updateDigest"></code></details>
+  </div>
+  <div id="preparedHelp" hidden>
+   <b>新版目录</b><p id="updateFolder"></p>
+   <p>手动运行新目录的 PBS-Setup.exe 完成切换，再到 AI 客户端重新接入新版。</p>
+  </div>
+  <label class="updateLine"><input id="syncUpdates" type="checkbox"><span>启动时自动检查更新<small>检查 GitHub 上的 lift-897/PBS-R27，不上传模型，不自动下载安装包。</small></span></label>
+  <label id="prepareLine" class="updateLine" hidden><input id="acceptUpdate" type="checkbox"><span>同意下载并校验以上版本<small>解压到独立目录，保留旧版和任务。不会自动安装或运行。</small></span></label>
+ </div>
+ <div class="row updateActions">
+  <button id="checkUpdate">检查更新</button><span class="spacer"></span>
+  <button id="laterUpdate" class="flat">以后再说</button>
+  <button id="prepareUpdate" class="primary" hidden disabled>校验并准备新版</button>
+  <button id="showUpdate" class="primary" hidden>打开新版目录</button>
+ </div>
+</dialog>
 <div id="working" hidden><div><div class="spin"></div><b id="busyTitle"></b><p id="busyMsg"></p><span id="busyElapsed"></span><small>文件在本机处理，原始工程保持不变</small></div></div>
 <input hidden type="file" id="filepick">
-<script src="three.min.js"></script><script src="orbit.js"></script><script src="viewer.js"></script><script src="main.js"></script><script src="device.js"></script><script src="faceEditor.js"></script><script src="studio.js"></script><script src="riskmap.js"></script><script src="safety.js"></script><script src="weigh.js"></script><script src="storage.js"></script><script src="actions.js"></script>
+<script src="three.min.js"></script><script src="orbit.js"></script><script src="viewer.js"></script><script src="main.js"></script><script src="device.js"></script><script src="faceEditor.js"></script><script src="studio.js"></script><script src="riskmap.js"></script><script src="safety.js"></script><script src="weigh.js"></script><script src="storage.js"></script><script src="updates.js"></script><script src="actions.js"></script>
 <script src="statics.js"></script>
 </body></html>

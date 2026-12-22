@@ -38,7 +38,13 @@ async function run(op,more={},planAfter=false){
  busy(({storage:storageProgress[more.mode],aiShare:'创建 AI 任务副本',aiOpen:'接收 AI 任务',aiAllow:'授权模型目录',aiRemove:'撤销授权',favorite:'保存机型收藏',safety:'正在核对模板与实际排盘',previewPrint:'临时切片并检查挤出与空驶路径',stock:'正在载入耗材预设',weigh:more.slice?'切片复核用料':'估算成品重量',recover:'重新处理多实体',guard:'核对逐件防炒面设置',handoff:'准备 Bambu Studio 副本',cutApply:'应用镂空',cutClear:'恢复原始板件',sample:'载入示例',import:'读取项目',native:'读取 SOLIDWORKS 装配',plan:'排盘与几何校验',rotate:'更新朝向并检查整盘',export:more.mode==='geometry'?'导出纯几何':'导出可编辑工程',analyze:'检查零件',prepare3d:'准备交互 3D',save:'保存任务'})[op]||'更新工作区');
  try{
   if(job&&dirty&&['import','sample','open','aiOpen','storage'].includes(op)){await req('save',snapshot());await waitDone()}
-  await req(op,op==='storage'?more:{...snapshot(),...more});await waitDone();
+  const payload=['storage','autoOpenStudio'].includes(op)?more:{...snapshot(),...more};
+  if(op==='save')delete payload.autoOpenStudio;
+  await req(op,payload);await waitDone();
+  if(op==='save'&&typeof more.autoOpenStudio==='boolean'&&more.autoOpenStudio!==(state.pref.autoOpenStudio!==false)){
+   try{await req('autoOpenStudio',{enabled:more.autoOpenStudio});await waitDone()}
+   catch(e){await reload();modal('任务已保存，本机设置未更新',note(e.message));return}
+  }
   if(['open','aiOpen','sample','import','home','native'].includes(op)){reviewMode='holes';selected='';photoMode=false;filter='print';query='';instance='';copyNo=1;pickingFace=false;matFilter='any';page='part';plate=0;holeId=''}
   if(['cutApply','cutClear','recover'].includes(op)){page='part';holeId='';pickingFace=photoMode=false;selected=more.id;instance='';copyNo=1;reviewMode='holes'}
   if(op==='recover'){filter='all';matFilter='any';query=''}
@@ -97,6 +103,7 @@ async function run(op,more={},planAfter=false){
   else if(op==='export')results();
   if(switching)msg('已切换为「'+modeName()+'」。导出前请重新排盘并核对参数。');
   else if(op=='save'&&!more.device)msg('任务已保存在本机');
+  else if(op==='autoOpenStudio')msg('已保存 Bambu Studio 打开方式');
   if(op=='template'||op=='restore')msg('模板已切换，已设置的逐件填充率保留。');
   if(['open','sample','import','native'].includes(op)&&job){
    const manual=job.parts.filter(failureOf);

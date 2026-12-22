@@ -193,7 +193,10 @@ function aiHub(tab='jobs',shared){
   const share=shared?'<div class="shareReceipt"><h3>已创建独立 AI 任务</h3><small>把下面的编号发给本机 AI，指定需要修改的内容。</small><div class="row"><input id="shareCode" readonly aria-label="AI 任务编号" value="'+esc(shared.id)+'">'+btn('copyCode','复制编号','soft')+'</div></div>':
    (job?'<div class="handoffCurrent"><div><small>当前工作区</small><b class="cut">'+esc(job.name)+'</b></div>'+btn('shareAI','交给 AI','primary')+'</div>':'');
   const recent=(ai.jobs||[]).map((j,i)=>'<div class="handoffItem"><div><b class="cut">'+esc(j.name)+'</b><small>'+esc(j.time)+'　·　'+num(j.count)+' 行　·　'+esc(j.id)+'</small></div><button data-ai-job="'+i+'">打开副本</button></div>').join('');
-  panel.innerHTML=share+'<div class="row"><h3>最近 AI 任务</h3><button class="right flat" id="syncAI">刷新</button></div>'+
+  const handoff='<ol class="aiSteps"><li><b>01　开工前核对</b>请 AI 列出机型、耗材、逐件参数和输出方式，一次确认。</li>'+
+   '<li><b>02　按授权执行</b>在确认范围内排盘、导出。超出授权或遇到阻断时停止并汇报。</li>'+
+   '<li><b>03　切片复核</b>'+(state.pref.autoOpenStudio!==false?'本机默认用 Bambu Studio 打开首盘，不发送打印。':'已关闭自动打开。请手动用 Bambu Studio 打开工程。')+'</li></ol>';
+  panel.innerHTML=share+handoff+'<div class="row"><h3>最近 AI 任务</h3><button class="right flat" id="syncAI">刷新</button></div>'+
    (recent||'<div class="empty">暂无 AI 任务。可将当前任务交给 AI，或让 AI 运行内置示例。</div>')+
    note('交接会新建独立副本，双方之后的修改互不覆盖。接手后请重新排盘、核对参数和路径。桌面端和 AI 均已停用上机文件导出。',false);
   bind('copyCode',()=>copyLocal($('copyCode'),$('shareCode')));

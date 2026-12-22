@@ -15,6 +15,6 @@
 
 ## 软件能力限制
 
-AI 接口仅操作授权范围。请使用专用目录，不要向 AI 授权整个工作区，勿加载未经核实的原生 CAD 文件。软件不发送打印任务。0.7.2 禁止交付预切片上机文件，路径预检和线弹性静力初筛均不能证明实际生产安全。
+AI 接口仅操作授权范围。请使用专用目录，不要向 AI 授权整个工作区，勿加载未经核实的原生 CAD 文件。软件不发送打印任务。从 0.7.2 起禁止交付预切片上机文件，路径预检和线弹性静力初筛均不能证明实际生产安全。
 
 参考 [GitHub Actions 安全使用](https://docs.github.com/en/actions/reference/security/secure-use) 和 [GitHub 身份验证](https://docs.github.com/en/authentication/securing-your-account-with-two-factor-authentication-2fa)。

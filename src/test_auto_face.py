@@ -62,7 +62,7 @@ class AutomaticFace(unittest.TestCase):
             self.assertEqual(items[1]['size'][2], 5)
             self.assertEqual(items[2]['size'][2], 50)
             self.assertTrue(items[2]['manual'] and items[3]['manual'])
-        self.app.export('project')
+        self.app.action('export', dict(mode='project', autoOpenStudio=False))
         out, = Path(self.app.result['path']).glob('*.3mf')
         with ZipFile(out) as archive:
             for n, item in enumerate(self.app.items[0], 1):
@@ -77,7 +77,7 @@ class AutomaticFace(unittest.TestCase):
         p = self.load(trimesh.convex.convex_hull(points))
         self.assertTrue(p['faces']['Z']['recommended'])
         self.assertEqual(self.plan()[1]['face'], '-Z')
-        self.app.export('project')
+        self.app.action('export', dict(mode='project', autoOpenStudio=False))
         out, = Path(self.app.result['path']).glob('*.3mf')
         with ZipFile(out) as archive:
             root = ET.fromstring(archive.read('3D/Objects/object_1.model'))

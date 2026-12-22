@@ -12,6 +12,7 @@
 .gateMeta b,.gate h3,.unit>b{font-size:14px;color:var(--ink)}
 .gateColumns{grid-template-columns:minmax(0,1.45fr) minmax(270px,1fr);gap:20px;min-height:0}
 .gateColumns>section,.gate.finalGate{overflow:auto;min-height:0;scrollbar-gutter:stable;padding-right:8px}
+.gateColumns>section{padding:12px 8px 12px 14px}
 .gate .gateCheck{border-left:1px solid var(--line);padding-left:18px}
 .gate label,.guard06 label{display:flex;gap:10px;align-items:flex-start;cursor:pointer;line-height:1.5;margin:11px 0}
 .gate label:has(:checked){color:var(--accent)}
@@ -28,12 +29,40 @@
 .official{color:#94ceff}.template{color:var(--accent)}.user{color:#d8b6ff}.proposal{color:var(--warn)}.unknown{color:var(--err)}
 .originValue{text-align:right;color:var(--faint);font-size:12px}
 .originValue strong{color:var(--ink)}
-#dialog:has(.guard06){width:min(780px,94vw)}
-#modal .guard06{max-height:49vh}
+#dialog:has(.guard06){width:min(780px,94vw);max-height:94vh}
+#modal:has(.guard06){display:flex;flex-direction:column;max-height:93vh;padding:16px 22px}
+#modal:has(.guard06)>.row,#modal:has(.guard06)>p{margin:3px 0;flex:none}
+#modal:has(.guard06)>.warn{max-height:12vh;overflow:auto;flex:none}
+#modal .guard06{max-height:59vh;min-height:0;padding-right:6px;scrollbar-gutter:stable;margin:10px 0 4px;overflow-wrap:anywhere}
+#modal .guard06 li>.row{margin:0 0 4px}
+#modal .guard06 details{padding:4px 0}
+#modal .guard06 li>small{font-size:12px}
 #modal .guard06 li>small,#modal .guard06 .originLine small{padding:0}
 #modal .guard06 .choiceLine{padding:6px 8px;margin:6px 0;align-items:flex-start;background:var(--input);border:1px solid var(--line);border-radius:8px}
 #modal .guard06 .choiceLine:has(:checked){border-color:var(--primary);background:var(--tint)}
 #modal .guard06 .originLine{flex:1;padding:0}
+.guardChecks{display:flex;gap:7px;margin:9px 0 5px}
+.guardChecks span{flex:1;display:flex;gap:6px;justify-content:space-between;font-size:12px;background:var(--input);border-radius:6px;padding:6px 10px;color:var(--faint)}
+.guardChecks b{font-weight:600}
+.speedBasis{font-size:12px;color:var(--secondary);margin-top:4px}
+.speedBasis summary{cursor:pointer;color:var(--faint)}
+.guardPick,.guardAdvice>b{display:block;font-size:12px;line-height:1.5}
+.guardPick{color:var(--accent);margin-top:9px}
+.guardAdvice{border-left:2px solid var(--edge);padding:7px 11px 5px 12px;margin:10px 0;font-size:13px}
+.guardAdvice>b{font-weight:500;color:var(--faint)}
+.guardAdvice .originLine{margin-top:7px;color:var(--secondary)}
+#modal .guardAdvice .originLine{grid-template-columns:auto minmax(0,1fr) minmax(80px,32%)}
+#riskPanel .guardChecks{gap:3px}
+#riskPanel .guardChecks span{display:block;padding:5px 2px;text-align:center}
+#riskPanel .guardChecks b{display:block}
+#riskPanel .guardAdvice{padding:6px 7px 7px 9px}
+#riskPanel .guardAdvice .originLine{grid-template-columns:auto minmax(0,1fr);padding:0;row-gap:2px}
+#riskPanel .guardAdvice .originValue{text-align:left;grid-column:2}
+#riskPanel .guardAdvice .originLine+.originLine{border-top:1px solid var(--line);padding-top:9px}
+@media(max-width:690px){
+ .guardChecks span{display:block;text-align:center}
+ .guardChecks b{display:block}
+}
 .voidCard{background:var(--input);display:grid;grid-template-columns:34% 1fr;gap:12px;align-items:center;padding:10px;margin:8px 0;border-radius:8px}
 .voidCard svg{width:100%;max-height:145px}
 .voidCard path{fill:#365b55;stroke:#91c2b9;vector-effect:non-scaling-stroke;stroke-width:1}

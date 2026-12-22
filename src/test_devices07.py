@@ -74,7 +74,7 @@ class TestDevices(unittest.TestCase):
             report=safety.review(app)
             self.assertFalse(report['print'] or report['project'])
             with self.assertRaises(ValueError):
-                app.action('export',dict(mode='project'))
+                app.action('export',dict(autoOpenStudio=False, mode='project'))
             old=deepcopy(app.p)
             first=app.p['parts'][0]
             data={k:first[k] for k in ('infill','selected','support','orientation','qty')}

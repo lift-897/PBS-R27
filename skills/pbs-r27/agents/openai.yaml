@@ -1,4 +1,4 @@
 interface:
   display_name: "PBS R27"
   short_description: "用对话处理装配包、检查孔位、自动排盘和导出可编辑工程"
-  default_prompt: "用 $pbs-r27 检查这份装配包里的打印件并排盘，先告诉我件数和需要复核的问题。"
+  default_prompt: "用 $pbs-r27 先预检这份装配包，列出设置等我确认。确认后排盘、导出可编辑工程并打开 Bambu Studio，不发送打印。"

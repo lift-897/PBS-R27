@@ -9,6 +9,8 @@ import tempfile
 import zipfile
 import xml.etree.ElementTree as ET
 
+os.environ["PBS_NO_STUDIO_OPEN"]="1"
+os.environ["PBS_NO_UPDATE_CHECK"]="1"
 APP = Path(sys.executable).resolve().parent.parent / "app"
 SCRIPT = Path(__file__).resolve().parent / "pbs-r27" / "scripts" / "pbs.py"
 
@@ -35,12 +37,21 @@ def main(folder):
             assert len(ET.fromstring(z.read("3D/3dmodel.model")).findall("./{*}build/{*}item"))==pieces
             return z.read("Metadata/model_settings.config").decode("utf8")
 
+    call("update","--action","prepare","--tag","v0.8.0","--sha256","a"*64,success=False)
+    call("update","--action","configure","--enabled","off",success=False)
+    call("update","--action","reveal",success=False)
+    assert call("update")["status"]=="disabled"
     assert call("doctor")["outputs"] == ["project","stl"]
     for args in (("run","--sample","--to","print"), ("run","--sample","--gap","nan"),
                  ("run","--sample","--assembly","1"), ("show","../../task","parts")):
         call(*args,success=False)
 
-    seed = call("run","--sample","--device","h2s","--to","list")
+    review=call("preflight","--sample","--device","h2s","--to","list")
+    assert review["status"]=="needs_confirmation" and review["plan"]["device"]=="h2s"
+    assert not (folder/"ai-jobs").exists()
+    call("run","--approval",review["approval"],"--gap","30",success=False)
+    seed=call("run","--approval",review["approval"])
+    call("run","--approval",review["approval"],success=False)
     job = seed["job"]
     assert seed["strict_official"] is True and call("show",job,"settings")["settings"]["strict_official"] is True
     assert seed["releaseBlocked"] and seed["level"]=="project"
@@ -124,6 +135,7 @@ def main(folder):
     print("PASS statics preview, stale mesh rejection, uniaxial stress/displacement, job unchanged",flush=True)
     risk=call("show",plan["job"],"risks")["risks"][0]
     assert not risk["selected"] and not risk["proposals"]
+    assert risk["checks"]["placed"] and risk["checks"]["xy"] and risk["checks"]["z"] and risk["advisory"]
     assert "严格" in call(*cmd,"--guard","1:brim",success=False)["error"]
     call(*cmd,"--strict-official","off",success=False)
     call(*cmd,"--strict-official","off","--revision",plan["revision"],success=False)
@@ -133,7 +145,9 @@ def main(folder):
     call(*check,success=False)
     risk=call("show",plan["job"],"risks")["risks"][0]
     assert not risk["selected"] and any(a["key"]=="brim" for a in risk["proposals"])
-    guarded=call(*cmd,"--guard","1:brim","--to","project")
+    proposal=call("preflight","--job",plan["job"],"--revision",compat["revision"],"--guard","1:brim","--open-studio","off")
+    assert proposal["plan"]["changes"]["guardValues"][0]["key"]=="brim"
+    guarded=call("run","--approval",proposal["approval"])
     assert guarded["guarded"]==1
     assert set(call("show",plan["job"],"plates")["plates"][0]["guard"])=={"brim_type","brim_width"}
     strict=call(*cmd,"--strict-official","on","--to","project")
@@ -146,6 +160,11 @@ def main(folder):
     multi=source/"多实体打印件.stl"
     one=trimesh.creation.box([12,16,5])
     (one+one.copy().apply_translation([20,0,0])).export(multi)
+    review=call("preflight",source,"--skip-failed","--open-studio","off")
+    assert review["status"]=="needs_confirmation" and review["plan"]["skip_failed"] is True
+    partial=call("run","--approval",review["approval"])
+    assert partial["status"]=="project" and len(partial["skippedRows"])==1 and partial["pieces"]==1,partial
+    assert partial["studioOpen"]["status"]=="skipped"
     failure=call("run",multi,"--to","project")
     assert failure["status"]=="needs_input" and "output" not in failure
     assert call("show",failure["job"],"parts","--filter","failed")["total"]==1
@@ -172,6 +191,11 @@ def main(folder):
     (folder/"H2D.json").write_text(json.dumps(cfg),"utf8")
     prefs=dict(custom={"H2D":"fixture"},studio="",out=str(folder/"blocked"))
     (folder/"preferences.json").write_text(json.dumps(prefs),"utf8")
+    declined=call("preflight",pillar)
+    assert declined["status"]=="needs_input" and "approval" not in declined and not declined["plan"]["templateVerified"]
+    draft=call("preflight",pillar,"--to","plan")
+    (folder/"preferences.json").write_text(json.dumps(dict(prefs,autoOpenStudio=False)),"utf8")
+    call("run","--approval",draft["approval"],success=False)
     blocked=call("run",pillar,"--to","project")
     assert blocked["status"]=="needs_input" and blocked["preset"]=="blocked"
     assert blocked["strict_official"] and blocked["level"]=="geometry"

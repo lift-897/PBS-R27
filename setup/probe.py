@@ -1,4 +1,4 @@
-"""Offline PBS R27 0.7.2 setup check. Run with runtime/python.exe -I -B probe.py."""
+"""Offline PBS R27 0.7.3 setup check. Run with runtime/python.exe -I -B probe.py."""
 from collections import Counter
 from contextlib import redirect_stdout
 import json
@@ -79,7 +79,8 @@ def check(data, result):
     require(len(trays) == 1 and Counter(it["part"] for it in trays[0]) == expected, "示例未正确排成一盘")
 
     result["stage"] = "export"
-    studio.action("export", {"mode": "project"})
+    studio.action("export", {"mode": "project", "autoOpenStudio": False})
+    require(studio.result["studioOpen"]["status"] == "skipped", "安装自测不应打开 Studio")
     result["stage"] = "verify"
     folder = Path(studio.result["path"]).resolve()
     require(folder.parent == data / "exports" and studio.result["mode"] == "project", "自测导出路径或格式异常")

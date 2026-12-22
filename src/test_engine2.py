@@ -136,7 +136,7 @@ def main(data):
     assert after_pose[id2][2]==angles
     assert set(copies['poses'])=={'2'}
     with patch.object(slicer,'_run_cli',side_effect=AssertionError('Project invoked CLI')) as cli:
-        run(app,'export',mode='project')
+        run(app,'export',autoOpenStudio=False, mode='project')
         assert not cli.called
     validate_export(app,'project')
     saved_state=deepcopy(app.state())

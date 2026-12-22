@@ -96,6 +96,7 @@ class Engine:
   self.jobs=DATA/'jobs';self.jobs.mkdir(exist_ok=True)
   self.db=DATA/'preferences.json'
   self.pref=read(self.db) if self.db.exists() else dict(studio=detect(),out=str(DATA/'exports'),custom={})
+  self.pref.setdefault('autoOpenStudio',True)
   self.p=None;self.task=None;self.status={'busy':False,'error':'','msg':'','op':'','rev':0}
   self.lock=threading.RLock();self.sw=cad_present();self.preview_lock=threading.Lock()
   self.result=None;self.plates=None;self.items=None
@@ -594,6 +595,12 @@ class Engine:
   save(folder/'核对记录.json',dict(mode=mode,settings=opt,profile=self.profile(m),safety=audit_record,stats=stats,manual=pending,trays=[[{k:v for k,v in it.items() if k!='path'} for it in tray] for tray in self.items],parts=[{k:v for k,v in p.items() if k not in ('path','signature')} for p in self.p['parts'] if p.get('selected')]))
   self.p['lastOutput']=str(folder)
  def action(self,op,d):
+  if op=='autoOpenStudio':
+   require(type(d.get('enabled')) is bool,'自动打开设置无效。')
+   updated=dict(self.pref,autoOpenStudio=d['enabled'])
+   save(self.db,updated)
+   self.pref=updated
+   return
   if op=='statics':
    import statics
    self.tool_result=None

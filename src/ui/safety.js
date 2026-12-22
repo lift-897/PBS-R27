@@ -1,5 +1,5 @@
 'use strict';
-const sourceClass={官方:'official',模板:'template',用户:'user',建议:'proposal',未知:'unknown'};
+const sourceClass={官方:'official',模板:'template',用户:'user',建议:'proposal',未知:'unknown',拓竹指南:'official',机型与喷嘴:'template',预设:'template'};
 const fieldTitles={
  printer_model:'机型',nozzle_volume_type:'喷嘴流量类型',print_sequence:'打印顺序',nozzle_temperature_initial_layer:'首层喷嘴温度',filament_flow_ratio:'流量比例',
  machine_start_gcode:'启动 G-code',machine_end_gcode:'结束 G-code',change_filament_gcode:'换料 G-code',machine_pause_gcode:'暂停 G-code',layer_change_gcode:'换层 G-code',
@@ -7,28 +7,45 @@ const fieldTitles={
  machine_max_acceleration_travel:'空驶加速度上限',z_hop:'回抽抬升',z_hop_types:'抬升方式',retraction_length:'回抽长度',retraction_speed:'回抽速度',brim_type:'Brim 类型',brim_width:'Brim 宽度',
  outer_wall_speed:'外墙速度',inner_wall_speed:'内墙速度',support_speed:'支撑速度',support_interface_speed:'支撑界面速度',
  sparse_infill_density:'填充率',sparse_infill_pattern:'填充图案',enable_support:'启用支撑',support_type:'支撑类型',nozzle_temperature:'喷嘴温度',initial_layer_speed:'首层速度',initial_layer_infill_speed:'首层填充速度',enable_prime_tower:'擦料塔',wall_loops:'墙层数',curr_bed_type:'打印板',nozzle_diameter:'喷嘴直径',layer_height:'层高',filament_max_volumetric_speed:'最大体积流量',filament_settings_id:'耗材预设'};
-function provenance(f){
- const src=sourceClass[f.source]?f.source:'未知';
- return '<div class="originLine"><span class="origin '+sourceClass[src]+'">'+src+'</span><span><b title="'+esc(f.key)+'">'+esc(fieldTitles[f.key]||f.title||f.key)+'</b><small>'+esc(f.reason)+'</small></span><span class="originValue">'+
+function provenance(f,preferTitle=false){
+ const source=String(f.source||'').replace(/ · 只读$/,'');
+ const src=Object.hasOwn(sourceClass,source)?source:'未知';
+ const label=preferTitle===true&&f.title||fieldTitles[f.key]||f.title||f.key;
+ return '<div class="originLine"><span class="origin '+sourceClass[src]+'">'+src+'</span><span><b title="'+esc(f.key)+'">'+esc(label)+'</b><small>'+esc(f.reason)+'</small></span><span class="originValue">'+
   (String(f.before)===String(f.after)?'':esc(f.before)+' → ')+'<strong>'+esc(f.after)+'</strong></span></div>'
+}
+function guardChecks(r){
+ const c=r.checks;if(!c)return '';
+ const item=(title,ok,pass)=>'<span>'+title+'<b class="'+(ok===true?'low':ok===false?'high':'')+'">'+(ok===true?pass:ok===false?'未通过':'未核验')+'</b></span>';
+ const height=Number.isFinite(c.maxZ)&&Number.isFinite(c.limitZ)?num(c.maxZ)+' / '+num(c.limitZ)+' mm':'';
+ return '<div class="guardChecks">'+item(c.placed?'XY 位置':'XY 尺寸',c.xy,'范围内')+
+  item('Z 高度',c.z,'范围内')+item('建议速度',c.speed,'已核限值')+'</div>'+
+  (height?'<small>最高件 / 高度上限　'+height+'</small>':'')+
+  (c.speedBasis?'<details class="speedBasis"><summary>建议速度的核验依据</summary>'+esc(c.speedBasis)+'</details>':'')
+}
+function guardAdvice(r){
+ if(!r.advisory?.length)return '';
+ return '<section class="guardAdvice"><b>仅供参考 · 不写入工程</b>'+r.advisory.map(f=>provenance(f,true)).join('')+'</section>'
 }
 function guardDialog(first,only){
  const risks=state.plates?.risks;if(!risks)return;
  const strict=strictOfficial();
  const rank={high:0,medium:1,low:2};
  const pp=job.parts.filter(p=>risks[p.id]&&(!only||p.id===only)).sort((a,b)=>rank[risks[a.id].level]-rank[risks[b.id].level]);
+ const counts=['high','medium'].map(level=>[level,pp.filter(p=>risks[p.id].level===level).length])
+  .map(([level,n])=>n?'　<span class="'+level+'">'+riskLabels[level]+' '+n+' 款</span>':'').join('');
  const rows=pp.map(p=>{
   const r=risks[p.id];
   return '<li><div class="row"><b>'+esc(p.name)+' × '+p.qty+'</b><span class="level right '+esc(r.level)+'">'+esc(riskLabels[r.level])+'</span></div>'+
-   '<small>'+esc(r.reasons.join(' · '))+'</small>'+
-   (strict?'':r.proposals.map(f=>'<label class="choiceLine"><input type="checkbox" data-guard="'+esc(p.id)+'" value="'+esc(f.key)+'" '+(r.selected.includes(f.key)?'checked':'')+'>'+provenance(f)+'</label>').join(''))+
-   '<details><summary>人工复核</summary>'+esc(r.tips.join(' '))+'</details></li>'
+   '<small>'+esc(r.reasons.join(' · '))+'</small>'+guardChecks(r)+
+   (strict||!r.proposals.length?'':'<b class="guardPick">可选调整 · 应用于同款全部副本</b>'+r.proposals.map(f=>'<label class="choiceLine"><input type="checkbox" data-guard="'+esc(p.id)+'" value="'+esc(f.key)+'" '+(r.selected.includes(f.key)?'checked':'')+'>'+provenance(f,true)+'</label>').join(''))+
+   guardAdvice(r)+(r.tips.length?'<details><summary>人工复核</summary>'+esc(r.tips.join(' '))+'</details>':'')+'</li>'
  }).join('');
  const o=job.settings,adjustable=!strict&&pp.some(p=>risks[p.id].proposals.length);
  modal('防炒面检查 · '+o.machine+' '+toolLabel(o)+' Ø'+jobDiameter()+' mm',
-  '<p>已排 '+state.plates.trays.length+' 盘 · '+(only?'当前款':pp.length+' 款')+(state.plates.nested?' · 套排 '+state.plates.nested+' 件':'')+'</p>'+
+  '<p>已排 '+state.plates.trays.length+' 盘 · '+(only?'当前款':pp.length+' 款')+(state.plates.nested?' · 套排 '+state.plates.nested+' 件':'')+(!only?counts:'')+'</p>'+
   (state.plates.orientationWarnings?.length?note(state.plates.orientationWarnings.join(' ')):'')+
-  '<ul class="guardList guard06">'+rows+'</ul>'+note(strict?'严格官方参数 · 仅提示风险。PBS 不调整速度、Brim 或支撑，耗材缺项不使用兼容补值。请核对实际贴床和悬垂。':'新建议默认关闭。按勾选的参数应用于同款全部副本。重排或旋转将重置，风险仍需复核。全局工艺和擦料塔保持原设置。',false),
+  '<ul class="guardList guard06">'+rows+'</ul>'+note((strict?'严格官方参数 · 建议只读，不写入经验参数或耗材补值。':adjustable?'新建议默认关闭，只应用勾选项。重排或旋转会重置。全局工艺和擦料塔不变。':'没有可写入的逐件调整项。')+'范围核对不能排除碰撞，仍需切片复核。',false),
   adjustable?'应用勾选项':strict?'已查看，继续':'沿用原参数，继续',()=>{
    if(!adjustable)return;
    const fields=Object.fromEntries(Object.entries(risks).map(([k,v])=>[k,only&&k!==only?v.selected:[]]));
@@ -92,7 +109,7 @@ function safetyDialog(s,mode){
  note('本版已停用上机文件导出。离线检查无法排除喷头碰撞。')+
  (can?checks.map(([k,text])=>'<label><input type="checkbox" data-confirm="'+k+'">'+esc(text)+'</label>').join('')+
  '<label><input id="confirmed" type="checkbox"> 已核对数量、孔径、逐件设置及输出范围</label>'+
- (preview?'<small>临时调用本机 Bambu Studio，清理切片后只显示报告，不连接打印机。</small>':'<p>包含模型、摆放、工艺与模板配置。须在 Bambu Studio 重新切片，逐层复核挤出与空驶路径。</p>'):
+ (preview?'<small>临时调用本机 Bambu Studio，清理切片后只显示报告，不连接打印机。</small>':studioChoice(true)+'<p>包含模型、摆放、工艺与模板配置。须在 Bambu Studio 重新切片，逐层复核挤出与空驶路径。</p>'):
  note(s.project?'请先处理临时切片限制，或导出可编辑工程复核。':strictOfficial()?'严格模式未通过。请核对内置模板和默认耗材，重新排盘，或仅导出不含工艺的 STL。':'模板存在风险。请还原可信基准，或只导出无机器设置的 STL。'))+
  '<details><summary>在打印机旁核对什么？</summary><small>清洁板面并核对板型，检查调平和耗材干燥。首层不粘时查首层速度，易翘边时查外侧 Brim。大悬垂要检查冷却、降速与支撑。空驶剐蹭要排查 Z 抬升。发生撞件或脱落请暂停检查。</small></details></section></div></div>';
  modal('打印安全 · '+(preview?'路径风险检查':'可编辑工程'),body,can?(preview?'临时切片并检查路径':'导出可编辑工程'):'返回复核',()=>{
@@ -101,11 +118,12 @@ function safetyDialog(s,mode){
   if(!$('confirmed').checked||Object.values(verified).includes(false))return false;
   const request={ticket:s.token,checks:verified,confirmed:true,masks:[...document.querySelectorAll('[data-mask]:checked')].map(el=>el.dataset.mask)};
   if(preview)run('previewPrint',request);
-  else run('export',{...request,mode:'project'})
+  else run('export',{...request,mode:'project',autoOpenStudio:$('openStudioOnce').checked})
  });
  if(can){
-  const ready=()=>{$('yes').disabled=!!document.querySelector('.gateCheck input:not(:checked)')};
-  for(const c of document.querySelectorAll('.gateCheck input'))c.onchange=ready;
+  const required=document.querySelectorAll('.gateCheck :is(#confirmed,[data-confirm])');
+  const ready=()=>{$('yes').disabled=[...required].some(c=>!c.checked)};
+  for(const c of required)c.onchange=ready;
   ready()
  }
  const row=$('yes').parentElement;

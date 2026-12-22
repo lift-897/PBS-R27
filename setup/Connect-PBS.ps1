@@ -16,25 +16,29 @@ $localData = [Environment]::GetFolderPath('LocalApplicationData')
 $programs = Join-Path $localData 'Programs\PBS-R27'
 $publisher = 'lift-897/PBS-R27'
 $package = 'PBS_R27_Beta_x64.zip'
-$pinnedTag = 'v0.7.2-beta.1'
-$pinnedHash = ''
+$pinnedTag = 'v0.7.3-beta.1'
 $lockFile = Join-Path (Split-Path -Parent $PSScriptRoot) 'release-lock.json'
-if (Test-Path -LiteralPath $lockFile -PathType Leaf) {
-    $pin = [IO.File]::ReadAllText($lockFile) | ConvertFrom-Json
-    if ($pin.tag -cne $pinnedTag -or $pin.asset -cne $package -or $pin.sha256 -notmatch '^[a-fA-F0-9]{64}$') {
-        throw 'STOP: release-lock.json is invalid or does not match the installer version.'
+function Get-PbsLockHash {
+    $hash = ''
+    if (Test-Path -LiteralPath $lockFile -PathType Leaf) {
+        $pin = [IO.File]::ReadAllText($lockFile) | ConvertFrom-Json
+        if ($pin.tag -cne $pinnedTag -or $pin.asset -cne $package -or $pin.sha256 -notmatch '^[a-fA-F0-9]{64}$') {
+            throw 'STOP: release-lock.json is invalid or does not match the installer version.'
+        }
+        $hash = $pin.sha256
     }
-    $pinnedHash = $pin.sha256
-}
-if ($ExpectedSHA256) {
-    if ($pinnedHash -and $pinnedHash -ne $ExpectedSHA256) { throw 'STOP: independent SHA-256 disagrees with release-lock.json.' }
-    $pinnedHash = $ExpectedSHA256
+    if ($ExpectedSHA256) {
+        if ($hash -and $hash -ne $ExpectedSHA256) { throw 'STOP: independent SHA-256 disagrees with release-lock.json.' }
+        $hash = $ExpectedSHA256
+    }
+    return $hash
 }
 $http = @{ UseBasicParsing=$true; Headers=@{'User-Agent'='PBS-R27-agent-setup'} }
 $ProgressPreference = 'SilentlyContinue'
 
 function Get-PbsRelease {
     # Do not follow a new tag unless the reviewed pin changes too.
+    $pinnedHash = Get-PbsLockHash
     if (!$pinnedHash) { throw 'Get release-lock.json from the same checkout or provide an independently verified -ExpectedSHA256.' }
     $uri = "https://api.github.com/repos/$publisher/releases/tags/$pinnedTag"
     try {
@@ -73,6 +77,59 @@ function Assert-PbsArchive([string]$Path, [string]$Hash) {
     }
 }
 
+function Test-PbsInstallationFiles([string]$Root, $Release) {
+    foreach ($name in @('PBS R27.exe','PBS-Setup.exe','probe.py','app\ai_bridge.py','app\engine.py',
+                         'runtime\python.exe','runtime\python313._pth','skills\pbs-r27\SKILL.md',
+                         'skills\pbs-r27\scripts\pbs.ps1','skills\pbs-r27\scripts\pbs.py','skills\pbs-r27\scripts\mcp_server.py')) {
+        if (!(Test-Path -LiteralPath (Join-Path $Root $name) -PathType Leaf)) { throw "Incomplete PBS folder. Missing $name." }
+    }
+    $version = [version](Get-Item -LiteralPath (Join-Path $Root 'PBS R27.exe')).VersionInfo.FileVersion
+    $build = $version.ToString(3)
+    if ($Release) {
+        # The app's fourth component is 0. Setup records the beta revision.
+        $wizard = [version](Get-Item -LiteralPath (Join-Path $Root 'PBS-Setup.exe')).VersionInfo.FileVersion
+        if ($wizard.ToString(3) -ne $build -or $Release.tag -cne ('v'+$build+'-beta.'+$wizard.Revision)) {
+            throw 'Incompatible PBS version. Check the release and installer.'
+        }
+    }
+    if ($build -notmatch '^0\.7\.\d+$') {
+        throw 'Incompatible PBS version. Keep this installation intact and check the matching instructions.'
+    }
+    return $build
+}
+
+function Expand-PbsPackage([string]$Zip, [string]$Destination, $Release, [bool]$Prepared) {
+    if ($Destination -notmatch '^[a-zA-Z]:[\\/]') { throw 'Use a new absolute local destination.' }
+    $dest = [IO.Path]::GetFullPath($Destination).TrimEnd('\','/')
+    $parent = [IO.Path]::GetDirectoryName($dest)
+    if (!$parent -or [IO.DriveInfo]::new([IO.Path]::GetPathRoot($dest)).DriveType -notin @('Fixed','Removable')) {
+        throw 'Use a new absolute local destination.'
+    }
+    if (Test-Path -LiteralPath $dest) { throw "Destination already exists: $dest" }
+    for ($dir = [IO.DirectoryInfo]::new($parent); $null -ne $dir; $dir = $dir.Parent) {
+        if ($dir.Exists -and ($dir.Attributes -band [IO.FileAttributes]::ReparsePoint)) {
+            throw 'Use a local directory without junctions or symbolic links.'
+        }
+    }
+    [IO.Directory]::CreateDirectory($parent) | Out-Null
+    $stage = [IO.Path]::Combine($parent, ('.pbs-stage-'+[guid]::NewGuid().ToString('N')))
+    Add-Type -AssemblyName System.IO.Compression.FileSystem
+    New-Item -ItemType Directory -Path $stage -ErrorAction Stop | Out-Null
+    try {
+        [IO.Compression.ZipFile]::ExtractToDirectory($Zip, $stage)
+        Test-PbsInstallationFiles (Join-Path $stage 'PBS R27') $Release | Out-Null
+        if ($Prepared) {
+            $receipt = @{tag=$Release.tag;sha256=$Release.hash;source='PrepareOnly'} | ConvertTo-Json -Compress
+            $marker = [IO.File]::Open((Join-Path $stage '.pbs-prepared.json'),[IO.FileMode]::CreateNew)
+            try { $bytes = [Text.Encoding]::UTF8.GetBytes($receipt); $marker.Write($bytes,0,$bytes.Length) }
+            finally { $marker.Dispose() }
+        }
+        [IO.Directory]::Move($stage, $dest)
+    } catch {
+        throw "Preparation failed. Nothing launched. Inspect staging directory $stage. $($_.Exception.Message)"
+    }
+}
+
 function Get-PbsPackage([string]$Destination, $Release) {
     if (Test-Path -LiteralPath $Destination) { throw "Destination already exists: $Destination" }
     $url = "https://github.com/$publisher/releases/download/$($Release.tag)"
@@ -84,10 +141,7 @@ function Get-PbsPackage([string]$Destination, $Release) {
         Assert-PbsManifest $sums $Release.hash
         Invoke-WebRequest -Uri "$url/$package" @http -TimeoutSec 1200 -OutFile $zip
         Assert-PbsArchive $zip $Release.hash
-        Add-Type -AssemblyName System.IO.Compression.FileSystem
-        [IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName($Destination)) | Out-Null
-        New-Item -ItemType Directory -Path $Destination -ErrorAction Stop | Out-Null
-        [IO.Compression.ZipFile]::ExtractToDirectory($zip, $Destination)
+        Expand-PbsPackage $zip $Destination $Release ([bool]$PrepareOnly)
     } finally {
         foreach ($file in @($zip,$sums)) {
             if (Test-Path -LiteralPath $file -PathType Leaf) { Remove-Item -LiteralPath $file }
@@ -104,11 +158,16 @@ function Find-PbsInstallation {
         if ($registered -and (Test-Path -LiteralPath $registered -PathType Container)) { return $registered }
     }
     if (Test-Path -LiteralPath $programs -PathType Container) {
-        $installed = @(Get-ChildItem -LiteralPath $programs -Directory | Where-Object {
+        $candidates = @(Get-ChildItem -LiteralPath $programs -Directory | Where-Object {
             $_.Name -cmatch '^v0\.7\.\d+(?:-beta\.\d+)?$' -and
             (Test-Path -LiteralPath (Join-Path $_.FullName 'PBS R27\PBS R27.exe') -PathType Leaf)
-        } | Sort-Object LastWriteTimeUtc -Descending)
+        })
+        $installed = @($candidates | Where-Object {
+            !(Test-Path -LiteralPath (Join-Path $_.FullName '.pbs-prepared.json'))
+        })
+        if ($installed.Count -gt 1) { throw 'Multiple PBS installations. Select an approved folder with -InstallDir.' }
         if ($installed.Count) { return Join-Path $installed[0].FullName 'PBS R27' }
+        if ($candidates.Count) { throw 'Only prepared PBS copies found. Verify the folder and select it explicitly with -InstallDir.' }
     }
 }
 
@@ -172,16 +231,7 @@ if (!$InstallDir) {
 }
 if ($InstallDir -notmatch '^[a-zA-Z]:[\\/]') { throw 'Use an absolute local PBS installation path.' }
 $root = (Get-Item -LiteralPath $InstallDir).FullName
-foreach ($name in @('PBS R27.exe','PBS-Setup.exe','probe.py','app\ai_bridge.py','app\engine.py',
-                     'runtime\python.exe','runtime\python313._pth','skills\pbs-r27\SKILL.md',
-                     'skills\pbs-r27\scripts\pbs.ps1','skills\pbs-r27\scripts\pbs.py','skills\pbs-r27\scripts\mcp_server.py')) {
-    if (!(Test-Path -LiteralPath (Join-Path $root $name) -PathType Leaf)) { throw "Incomplete PBS folder. Missing $name." }
-}
-$version = [version](Get-Item -LiteralPath (Join-Path $root 'PBS R27.exe')).VersionInfo.FileVersion
-$build = $version.ToString(3)
-if ($build -notmatch '^0\.7\.\d+$' -or ($release -and ($release.tag.Split('-')[0] -ne ('v'+$build)))) {
-    throw 'Incompatible PBS version. Keep this installation intact and check the matching instructions.'
-}
+$build = Test-PbsInstallationFiles $root $release
 if ($PrepareOnly) {
     [ordered]@{prepared=$true; root=$root; version=$build; release=$release} | ConvertTo-Json -Compress
     return

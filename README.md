@@ -1,8 +1,8 @@
 # PBS R27 · SOLIDWORKS 装配体批量导出 3MF 与拓竹自动排盘
 
-**从 SOLIDWORKS Pack and Go 到 Bambu Studio，一次整理整套装配体的打印件。** 项目服务于战队机械研发，正在公开内测。当前版为 0.7.2 beta.1。
+**从 SOLIDWORKS Pack and Go 到 Bambu Studio，一次整理整套装配体的打印件。** 项目服务于战队机械研发，正在公开内测。当前版为 0.7.3 beta.1。
 
-[下载 Windows x64 便携包](https://github.com/lift-897/PBS-R27/releases/download/v0.7.2-beta.1/PBS_R27_Beta_x64.zip) · [发布页与校验清单](https://github.com/lift-897/PBS-R27/releases/tag/v0.7.2-beta.1) · [核验下载](INTEGRITY.md) · [图文手册](docs/README.md) · [让本机 AI 接入](AGENTS.md)
+[下载 Windows x64 便携包](https://github.com/lift-897/PBS-R27/releases/download/v0.7.3-beta.1/PBS_R27_Beta_x64.zip) · [发布页与校验清单](https://github.com/lift-897/PBS-R27/releases/tag/v0.7.3-beta.1) · [核验下载](INTEGRITY.md) · [图文手册](docs/README.md) · [让本机 AI 接入](AGENTS.md)
 
 > **本版停用直接上机文件。** 仅交付可编辑 3MF 和 STL。请在 Bambu Studio 核对实机、重新切片并检查逐层预览。临时路径检查和静力初筛都不提供安全证明。升级前完整备份工作区，解压到新目录。
 >
@@ -12,7 +12,7 @@
 
 > 请先核对 https://github.com/lift-897/PBS-R27 的固定版本、不可变发布状态和 SHA-256，有风险或无法核实时停下并告诉我。通过后按根目录 AGENTS.md 在我这台 Windows 电脑上安装或复用 PBS R27，给当前 AI 接入并跑内置示例。不要操作真实图纸或打印机。
 
-**Print Bridge for SOLIDWORKS** prepares printable parts, estimates mass and plans layouts for 16 Bambu Lab models. Version 0.7.2 provides editable 3MF and STL output only. It never sends print jobs. The structural screening assumes a solid, homogeneous, isotropic part.
+**Print Bridge for SOLIDWORKS** prepares printable parts, estimates mass and plans layouts for 16 Bambu Lab models. Version 0.7.3 provides editable 3MF and STL output only. It never sends print jobs. The structural screening assumes a solid, homogeneous, isotropic part.
 
 机械同学画完装配体后，往往还要逐个打开零件、找出哪些需要打印、统计重复件，再一个个导进切片软件。PBS R27 可以直接读 SOLIDWORKS Pack and Go 压缩包，把这些工作集中到一张可核对的清单里。确认零件、孔径和朝向后，就能按盘导出。
 
@@ -20,6 +20,7 @@
 
 | 版本 | 主要变化 | 环境与限制 |
 | --- | --- | --- |
+| [0.7.3 beta.1](https://github.com/lift-897/PBS-R27/releases/tag/v0.7.3-beta.1) | 打开首盘、AI 开工确认、按机型检查防炒面参数、可选更新 | Windows 10/11 x64、WebView2。自动打开需要可核验发布者的 Bambu Studio。仅检查更新需要访问 GitHub |
 | [0.7.2 beta.1](https://github.com/lift-897/PBS-R27/releases/tag/v0.7.2-beta.1) | 镂空前后静力对比、严格参数、临时路径风险检查、AI 验包 | Windows 10/11 x64，内置静力求解器，路径复核需匹配的 Studio 预设，已停用上机文件 |
 | 0.7.1 内测 | 工作区、缓存和重复模型归档 | 未单独公开，已合入 0.7.2。归档后请勿回退到更早版本 |
 | [0.7.0 beta.1](https://github.com/lift-897/PBS-R27/releases/tag/v0.7.0-beta.1) | 16 款机型、CLI、Skill、MCP | Windows x64，AI 客户端需本机执行能力 |
@@ -29,6 +30,13 @@
 | [0.3.5 beta.2](https://github.com/lift-897/PBS-R27/releases/tag/v0.3.5-beta.2) · [beta.1](https://github.com/lift-897/PBS-R27/releases/tag/v0.3.5-beta.1) | 青绿界面与早期战队工作流 | Windows x64，仅供历史对照 |
 
 旧发布未补锁，仅供查阅和复现。不要为绕过安全限制退回旧版。处理原生 SOLIDWORKS 文件需本机许可及兼容版本。STEP、STL、内置示例和静力初筛无需另装 SOLIDWORKS Simulation。以下历史截图中的上机按钮已移除。
+
+## 0.7.3 · 回来直接看盘
+
+- **用鼠标操作**　排盘后导出可编辑 3MF。默认请求 Bambu Studio 打开第 1 盘，其余各盘保存在同一目录。可在设置中长期关闭，也可在导出时单次更改。可用内存不足 2 GiB、发布者无法核验或没有安装 Studio 时仍保存工程。PBS 不发送打印任务。
+- **交给 AI**　让 AI 先用 `pbs_preflight` 汇总输入、工具位置、工艺来源、零件选择和修改、输出及打开方式。核对后只用本次 `approval` 执行 `pbs_run`。编号一次有效，15 分钟内使用。首次预检不打开原生 CAD，尚无法确定的几何风险在分析后汇报。模型、配置或授权变化会停止执行。操作系统和 SOLIDWORKS 自身仍可能弹窗。
+- **查看防炒面建议**　检查当前喷嘴可达区、板面禁区、同盘间距、Z 高度、运动限速与耗材流量。严格模式显示只读建议。允许 PBS 建议时只应用勾选的合规项，导出时再次核对。缺少可验证的配置时保留几何提示。速度和空间符合预设仍需检查首层粘附、冷却、支撑及实际净空。详见[拓竹排查指南](https://wiki.bambulab.com/zh/filament-acc/filament/print-quality/spaghetti)。
+- **选择是否升级**　0.7.2 和更早版本需先手动安装本版。此后从版本按钮、设置或 AI 的 `pbs_update` 查看更新。启动和 AI 预检默认查 GitHub，有效结果缓存 6 小时，可关闭或手动刷新。确认后仅下载、核验和解压。先保存工作，再打开新版目录运行 `PBS-Setup.exe`，把需要升级的 AI 客户端指向新目录。保留原安装和工作区，详见[更新边界](INTEGRITY.md)。
 
 ## 0.7.2 · 镂空后还能承受同样的力吗？
 
@@ -69,7 +77,7 @@
 
 AI 入口只提供**可编辑 3MF** 和 **STL** 导出。AI 可用 `pbs_statics` 初筛指定副本，用 `pbs_path_review` 获取技术预检摘要。实机与最终切片由操作者在 Bambu Studio 复核。使用第三方 AI 前，请了解其处理模型路径、文件名及查询结果的方式。
 
-[配置 MCP 与命令行](skills/使用说明.md) · [下载独立 Skill 包](https://github.com/lift-897/PBS-R27/releases/download/v0.7.2-beta.1/PBS_R27_Skill.zip) · [下载机型兼容表 CSV](https://github.com/lift-897/PBS-R27/releases/download/v0.7.2-beta.1/PBS_R27_matrix.csv)
+[配置 MCP 与命令行](skills/使用说明.md) · [下载独立 Skill 包](https://github.com/lift-897/PBS-R27/releases/download/v0.7.3-beta.1/PBS_R27_Skill.zip) · [下载机型兼容表 CSV](https://github.com/lift-897/PBS-R27/releases/download/v0.7.3-beta.1/PBS_R27_matrix.csv)
 
 ### 本次用什么验证了机型
 
@@ -149,7 +157,7 @@ AI 入口只提供**可编辑 3MF** 和 **STL** 导出。AI 可用 `pbs_statics`
 
 ## 第一次使用
 
-1. 在 [本版发布页](https://github.com/lift-897/PBS-R27/releases/tag/v0.7.2-beta.1) 选择 `PBS_R27_Beta_x64.zip`。核对 `SHA256SUMS.txt` 后完整解压到本机可写的新文件夹。GitHub 自动生成的 Source code 压缩包只包含源码。
+1. 在 [本版发布页](https://github.com/lift-897/PBS-R27/releases/tag/v0.7.3-beta.1) 选择 `PBS_R27_Beta_x64.zip`。核对 `SHA256SUMS.txt` 后完整解压到本机可写的新文件夹。GitHub 自动生成的 Source code 压缩包只包含源码。
 2. 打开 `PBS R27` 目录，双击 **`PBS-Setup.exe`**。助手会检查运行库、试跑示例、验证桌面窗口，并在成功后打开软件。以后直接用 `PBS R27.exe`。本内测版程序未做代码签名，请仅使用可信来源的文件，遵守本机的安全策略。
 3. 在首页点「试用示例」，核对 **2 款、3 件**，点「自动排盘」应得到 **1 盘**。选择「导出可编辑工程」，核对数量、孔径、逐件设置及输出范围并确认，即可跑通基础流程，无需连接打印机。
 4. 换成自己的可信项目 ZIP。若包含原生装配，先点「读取总装」并选择顶层装配。检查数量、材料和待确认项，再点「一键分析」。

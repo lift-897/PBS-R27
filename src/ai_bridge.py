@@ -143,7 +143,8 @@ def snapshot(base, folder):
     import engine
     prefs = base / "preferences.json"
     p = load(prefs) if prefs.is_file() else {}
-    opts = dict(studio=p.get("studio",engine.detect()), out=p.get("out") or str(base/"exports"), custom={})
+    opts = dict(studio=p.get("studio",engine.detect()), out=p.get("out") or str(base/"exports"), custom={},
+                autoOpenStudio=p.get('autoOpenStudio',True) is True)
     for model in ("H2D","H2S"):
         if model in p.get("custom",{}):
             file = base / (model+".json")

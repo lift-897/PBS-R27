@@ -16,11 +16,11 @@ using Microsoft.Win32;
 
 [assembly: AssemblyTitle("PBS R27 首次配置")]
 [assembly: AssemblyProduct("PBS R27")]
-[assembly: AssemblyFileVersion("0.7.2.1")]
-[assembly: AssemblyVersion("0.7.2.1")]
+[assembly: AssemblyFileVersion("0.7.3.1")]
+[assembly: AssemblyVersion("0.7.3.1")]
 namespace PbsSetup {
  internal sealed class Status {
-  public string version="0.7.2", started=DateTime.UtcNow.ToString("o"), finished="", mode="", stage="start", message="", shortcut="untouched", launch="untouched";
+  public string version="0.7.3", started=DateTime.UtcNow.ToString("o"), finished="", mode="", stage="start", message="", shortcut="untouched", launch="untouched";
   public bool ok=false, files=false, net=false, vc=false, web=false, desktop=false, swRegistered=false, bambuFound=false;
   public int code=-1;
   public string[] missing=new string[0];
@@ -128,13 +128,21 @@ namespace PbsSetup {
    try{
     shell=Activator.CreateInstance(Type.GetTypeFromProgID("WScript.Shell"));
     link=((dynamic)shell).CreateShortcut(dest);
-    dynamic ln=link;
+    bool versioned=false;
     if(File.Exists(dest)){
-     R.shortcut=String.Equals((string)ln.TargetPath,ProgramFile,StringComparison.OrdinalIgnoreCase)?"exists":"kept-other";
-     return;
+     if(String.Equals((string)((dynamic)link).TargetPath,ProgramFile,StringComparison.OrdinalIgnoreCase)){R.shortcut="exists";return;}
+     Marshal.FinalReleaseComObject(link);link=null;
+     versioned=true;
+     dest=Path.Combine(desktop,"PBS R27 "+R.version+" beta.1.lnk");
+     link=((dynamic)shell).CreateShortcut(dest);
+     if(File.Exists(dest)){
+      R.shortcut=String.Equals((string)((dynamic)link).TargetPath,ProgramFile,StringComparison.OrdinalIgnoreCase)?"versioned":"kept-other";
+      return;
+     }
     }
+    dynamic ln=link;
     ln.TargetPath=ProgramFile;ln.WorkingDirectory=Root;ln.Description="PBS R27 · Print Bridge for SOLIDWORKS";
-    ln.IconLocation=ProgramFile+",0";ln.Save();R.shortcut=File.Exists(dest)?"created":"unavailable";
+    ln.IconLocation=ProgramFile+",0";ln.Save();R.shortcut=File.Exists(dest)?(versioned?"versioned":"created"):"unavailable";
    }catch{R.shortcut="unavailable";}
    finally{if(link!=null)Marshal.FinalReleaseComObject(link);if(shell!=null)Marshal.FinalReleaseComObject(shell);}
   }

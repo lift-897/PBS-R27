@@ -42,6 +42,8 @@ namespace PbsSetup
                     RedirectStandardOutput = true, RedirectStandardError = true
                 };
                 config.EnvironmentVariables["SWPRINT_DATA"] = Path.Combine(temp, "data");
+                config.EnvironmentVariables["PBS_NO_UPDATE_CHECK"] = "1";
+                config.EnvironmentVariables["PBS_NO_STUDIO_OPEN"] = "1";
                 config.EnvironmentVariables["PYTHONUTF8"] = "1";
                 config.EnvironmentVariables["PYTHONIOENCODING"] = "utf-8";
                 config.EnvironmentVariables["TMP"] = config.EnvironmentVariables["TEMP"] = temp;
