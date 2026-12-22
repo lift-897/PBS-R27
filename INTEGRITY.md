@@ -1,10 +1,10 @@
 # PBS R27 下载核验
 
-**先核验，后解压。** 固定项目为 [lift-897/PBS-R27](https://github.com/lift-897/PBS-R27)，本版标签为 [v0.7.3-beta.1](https://github.com/lift-897/PBS-R27/releases/tag/v0.7.3-beta.1)。本版没有 Windows 发布者签名。GitHub 的不可变发布和发布证明可以核实文件是否属于指定发布，无法证明代码没有缺陷或账号在发布之前可信。
+**先核验，后解压。** 固定项目为 [lift-897/PBS-R27](https://github.com/lift-897/PBS-R27)，本版标签为 [v0.7.4-beta.1](https://github.com/lift-897/PBS-R27/releases/tag/v0.7.4-beta.1)。本版没有 Windows 发布者签名。GitHub 的不可变发布和发布证明可以核实文件是否属于指定发布，无法证明代码没有缺陷或账号在发布之前可信。
 
 ## 给本机 AI 的请求
 
-> 只检查 PBS R27 v0.7.3-beta.1 下载包，先不解压、不启动。核对仓库和标签、GitHub Immutable 标记、对应安装包的发布证明与 SHA-256。优先比对我从战队独立拿到的指纹。若不一致或不可验证，立即停止并报告具体差异，不能用下载页的值替换独立指纹。告诉我验证了什么、还缺什么。
+> 只检查 PBS R27 v0.7.4-beta.1 下载包，先不解压、不启动。核对仓库和标签、GitHub Immutable 标记、对应安装包的发布证明与 SHA-256。优先比对我从战队独立拿到的指纹。若不一致或不可验证，立即停止并报告具体差异，不能用下载页的值替换独立指纹。告诉我验证了什么、还缺什么。
 
 从可信渠道取得这段说明。若怀疑整个仓库被改，请在已经信任的 PowerShell 或 GitHub CLI 中检查，不要先运行下载包内或陌生分支的脚本。
 
@@ -13,7 +13,7 @@
 1. 使用受信任且支持此命令的 GitHub CLI。在 ZIP 所在目录执行以下命令。先核对仓库和标签。此命令验证 [GitHub 发布证明](https://docs.github.com/en/repositories/releasing-projects-on-github/verifying-the-integrity-of-a-release)，不运行 ZIP。
 
 ```powershell
-gh release verify-asset v0.7.3-beta.1 .\PBS_R27_Beta_x64.zip --repo lift-897/PBS-R27
+gh release verify-asset v0.7.4-beta.1 .\PBS_R27_Beta_x64.zip --repo lift-897/PBS-R27
 ```
 
 2. Windows 内置命令也可算出文件摘要，优先和战队通过独立渠道发送的 64 位指纹逐字对照。下载页的 `SHA256SUMS.txt` 可用于二次核对。

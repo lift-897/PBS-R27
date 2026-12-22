@@ -1,0 +1,70 @@
+/* Interactive device-to-project review. Keep the action strip outside scrolling lists. */
+#startWizard.resumeWizard,#startWizard:hover{border-color:var(--primary);color:var(--primary)}
+.editTools{overflow-x:auto;overflow-y:hidden}
+#dialog:has(.wizardPanel){width:min(1020px,96vw);max-height:94vh}
+#modal:has(.wizardPanel){display:flex;flex-direction:column;max-height:93vh;padding:16px 20px}
+#modal:has(.wizardPanel)>.row{margin:0;flex:none}
+#modal:has(.wizardPanel)>.row:last-child{margin-top:14px}
+#modal:has(#endWizard)>.row:first-child h2{margin:0;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#modal:has(#endWizard) .catalogWarning{max-width:56%;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+.wizardStep{display:flex;align-items:center;gap:4px;flex:none;white-space:nowrap}
+.wizardStep b{font-size:12px;color:var(--primary);margin-right:6px}
+.wizardStep i{height:4px;width:12px;border-radius:2px;background:var(--edge)}
+.wizardStep i.now{width:22px;background:var(--primary)}
+.wizardStep i.done{background:#358e7a}
+#endWizard{font-size:12px;color:var(--secondary)}
+.wizardPanel{display:flex;flex-direction:column;gap:10px;min-height:0;height:min(65vh,635px);margin-top:12px}
+.wizardPanel small,.wizFinal small{font-size:12px;color:var(--faint);line-height:1.55;display:block}
+.wizardPanel .note{margin:0}
+#modal .wizardPanel .row{margin:0;flex-wrap:wrap}
+.wizSearch,.wizFilters,.wizPager,.wizInputs{display:flex;align-items:center;gap:8px}
+.wizSearch input,.wizPager select{min-width:0;flex:1}
+#wizTotals{color:var(--primary);font-weight:600}
+.wizFilters{flex-wrap:wrap;gap:6px}
+.wizFilters button{padding:5px 10px;font-size:13px}
+.wizFilters button[aria-pressed=true]{color:var(--primary);background:#164740;border-color:#398a75}
+.wizList{flex:1;min-height:0;overflow:auto;border:1px solid var(--line);border-radius:10px;background:var(--input);overscroll-behavior:contain}
+.wizPolicy,.wizPolicy label{display:flex;align-items:center;gap:10px;font-size:13px}
+.wizPolicy{border-radius:9px;padding:7px 10px;background:var(--input);color:var(--secondary);white-space:nowrap}
+.wizPolicy label{min-width:0;margin-left:7px}
+.wizPolicy select{min-width:0;width:min(22vw,265px)}
+.wizPolicy select,.wizPolicy button,#wizOne,.wizPart input[type=number]{font-size:13px;padding:5px 8px}
+.wizPolicy b:last-of-type{color:var(--primary)}
+.wizPart{display:grid;grid-template-columns:minmax(0,1fr) 84px;gap:8px;padding:8px 12px;align-items:center;border-bottom:1px solid var(--line)}
+.wizPart>label{display:grid;grid-template-columns:20px 40px minmax(0,1fr) 70px;gap:8px;align-items:center;cursor:pointer}
+.wizPart input[type=number]{width:100%;min-width:0}
+.wizPart input:invalid:enabled{border-color:#ffb09c}
+.wizPart:hover,.wizHole:hover{background:var(--raised)}
+.wizPart:has(:checked){background:#62dabe0c}
+.wizPart span,.wizFinal p,#wizCutTitle{min-width:0;overflow-wrap:anywhere}
+.wizPart b,.wizHole b{color:var(--ink);font-size:13px}
+.wizPart small.high{color:#ffb09c}
+#wizTrustBox{color:#ffd092;font-size:13px}
+.wizSplit{display:grid;grid-template-columns:minmax(0,1fr) minmax(395px,1fr);gap:16px;flex:1;min-height:0}
+.wizGraphic,.wizHolePane{display:flex;flex-direction:column;gap:8px;min-width:0;min-height:0}
+#wizView{flex:1;min-height:0;position:relative;overflow:hidden;background:var(--base);border-radius:10px;border:1px solid var(--line)}
+.wizCutPanel{padding:14px;overflow:auto;background:var(--input);border-radius:10px;border:1px solid var(--line)}
+.wizCutPanel h3{margin:0;font-size:16px}
+.wizCutPanel .note{margin-bottom:16px}
+.wizCutPanel>small{margin-top:12px}
+.wizHole{padding:9px 12px;border-bottom:1px solid var(--line)}
+.wizHole.focused{background:#62dabe10;box-shadow:inset 3px 0 var(--primary)}
+.wizHole [data-locate]{color:var(--primary);padding:1px 4px}
+.wizInputs{margin-top:6px;flex-wrap:wrap;gap:6px}
+.wizInputs input[type=number]{width:115px}
+.wizInputs>*{font-size:12px}
+.wizInputs small{color:var(--primary)}
+.wizFinal{border:1px solid var(--line);border-radius:9px;background:var(--input);padding:11px 12px;margin-bottom:10px}
+.wizFinal details{margin-top:8px}
+.wizFinal small{margin-top:3px}
+#modal:has(#endWizard) .gateCheck{overflow:auto}
+@media(max-width:1100px){
+ header .right button{padding:6px 8px;gap:3px}
+ header .right svg{display:none}
+ .wizSplit{gap:10px}
+}
+@media(max-height:710px){
+ .wizardPanel{height:63vh;gap:7px;margin-top:6px}
+ #modal:has(.wizardPanel){padding:10px 16px}
+ #modal:has(.wizardPanel)>.row:last-child{margin-top:9px}
+}

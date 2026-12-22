@@ -15,7 +15,7 @@ using Microsoft.Web.WebView2.WinForms;
 [assembly: System.Reflection.AssemblyTitle(SWPrintStudio.Program.Product)]
 [assembly: System.Reflection.AssemblyProduct(SWPrintStudio.Program.Product)]
 [assembly: System.Reflection.AssemblyDescription("Print Bridge for SOLIDWORKS")]
-[assembly: System.Reflection.AssemblyFileVersion("0.7.3.0")]
+[assembly: System.Reflection.AssemblyFileVersion("0.7.4.0")]
 
 namespace SWPrintStudio
 {
@@ -30,7 +30,14 @@ namespace SWPrintStudio
             Application.SetCompatibleTextRenderingDefault(false);
             try
             {
-                using (var main = new Studio(Array.IndexOf(args, "--last") >= 0))
+                string guide = null;
+                if (Array.IndexOf(args, "--guided") >= 0)
+                {
+                    if (args.Length != 2 || args[0] != "--guided" || !Regex.IsMatch(args[1], @"\A[a-f0-9]{12}\z"))
+                        throw new ArgumentException("引导编号无效。请让 AI 重新发起任务。");
+                    guide = args[1];
+                }
+                using (var main = new Studio(Array.IndexOf(args, "--last") >= 0, guide))
                     Application.Run(main);
             }
             catch (Exception ex)
@@ -99,15 +106,20 @@ namespace SWPrintStudio
         readonly Label splash;
         readonly WorkerGroup group = new WorkerGroup();
         readonly bool last;
+        readonly string guided;
         readonly object logLock = new object();
         Process worker;
         Uri home;
         bool loaded, pageReady, closing, finalClose, failed, picking;
         string outputRoot;
 
-        internal Studio(bool restore)
+        internal Studio(bool restore, string guide)
         {
             last = restore;
+            guided = guide;
+            var customData = Environment.GetEnvironmentVariable("SWPRINT_DATA");
+            if (!String.IsNullOrWhiteSpace(customData) && Path.IsPathRooted(customData))
+                data = Path.GetFullPath(customData);
             Text = Program.Caption + " · 正在启动";
             Icon = System.Drawing.Icon.ExtractAssociatedIcon(Application.ExecutablePath);
             AutoScaleMode = AutoScaleMode.None;
@@ -155,7 +167,7 @@ namespace SWPrintStudio
             string app = Path.Combine(root, "app");
             var cfg = new ProcessStartInfo {
                 FileName = Path.Combine(root, "runtime", "python.exe"),
-                Arguments = "-B -u server.py" + (last ? " --last" : ""),
+                Arguments = "-B -u server.py" + (guided != null ? " --guided " + guided : (last ? " --last" : "")),
                 WorkingDirectory = app, UseShellExecute = false, CreateNoWindow = true,
                 WindowStyle = ProcessWindowStyle.Hidden, RedirectStandardOutput = true,
                 RedirectStandardError = true, StandardOutputEncoding = Encoding.UTF8,

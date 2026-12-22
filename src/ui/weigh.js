@@ -1,10 +1,10 @@
 'use strict';
-function materialPicker(profile){
+function materialPicker(profile,field='filament'){
  const id=job.stock?.id||'',materials=state.materials||[];
  const desc=state.materialIssue||profile.material+' · 所有打印盘共用。切换机型或喷嘴时恢复相应模板的耗材。';
  const named=materials.map(m=>'<option value="'+esc(m.id)+'" '+(m.id===id?'selected':'')+'>'+esc(m.name)+(m.id?'':' · 默认')+'</option>').join('');
  const missing=state.materialIssue||id&&!materials.some(m=>m.id===id);
- return '<select id="filament" aria-label="打印耗材" title="'+esc(desc)+'">'+(missing?'<option disabled selected>'+esc(state.materialIssue?'请重选材料':id+' · 已保存')+'</option>':'')+
+ return '<select id="'+esc(field)+'" aria-label="打印耗材" title="'+esc(desc)+'">'+(missing?'<option disabled selected>'+esc(state.materialIssue?'请重选材料':id+' · 已保存')+'</option>':'')+
   (named||'<option value="">'+esc(profile.material)+' · 模板默认</option>')+'</select>'
 }
 function grams(value){

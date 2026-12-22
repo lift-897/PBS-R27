@@ -34,6 +34,8 @@ def _number(value, name, low, high=500.):
 def _settings(config):
     if not isinstance(config, dict):
         raise ValueError('请重新选择镂空参数。')
+    if type(config.get('throughAll', False)) is not bool:
+        raise ValueError('贯穿全部选项必须是布尔值。')
     kinds = config.get('shapes', ['hexagon'])
     if (not isinstance(kinds, list) or not 1 <= len(kinds) <= len(_NAMES)
             or not all(isinstance(k, str) and k in _NAMES for k in kinds)
@@ -268,6 +270,8 @@ def _choose(plate, volume, config):
 
 def apply(shape, config):
     """Return a fresh single-solid part and a serializable layout summary, in mm."""
+    if isinstance(config, dict) and config.get('throughAll'):
+        raise ValueError('贯穿全部需要选面镂空预览，请使用选面模式。')
     try:
         plate = _plate(shape)
         plane, bounds, _, _, walls = plate

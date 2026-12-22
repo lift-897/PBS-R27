@@ -1,12 +1,27 @@
 # 按需使用的命令
 
-用 PBS R27 0.7.x 的 Windows x64 完整包。PowerShell 中令 `$pbs` 指向当前技能的 `scripts\pbs.ps1`。把技能复制到完整包外时，第一次请对用户信任的已解压目录运行 `& $pbs bind 'D:\Apps\PBS R27'`，或在本次 PowerShell 设置 `$env:PBS_R27_HOME` 为该目录。它应含 PBS R27.exe 和 runtime。绑定只记录路径，`doctor` 检查本机能力。其他支持本地命令的 AI 可调用同一脚本。
+用 PBS R27 0.7.4 的 Windows x64 完整包。PowerShell 中令 `$pbs` 指向当前技能的 `scripts\pbs.ps1`。把技能复制到完整包外时，第一次请对用户信任的已解压目录运行 `& $pbs bind 'D:\Apps\PBS R27'`，或在本次 PowerShell 设置 `$env:PBS_R27_HOME` 为该目录。它应含 PBS R27.exe 和 runtime。绑定只记录路径，`doctor` 检查本机能力。其他支持本地命令的 AI 可调用同一脚本。
 
-## 先预检，一次确认
+## 可视向导
+
+向导使用当前运行环境同目录的 PBS R27 0.7.4，在操作者的 Windows 桌面打开独立窗口。启动前告知文件来源和用户指定机型。窗口接收一个文件或内置示例，机型、加工设置与授权在窗口中由本人选择。不会自动替用户同意。它和后台预检是两条独立路径，同一份工作只选一条。
+
+| 目标 | MCP 的 `pbs_guided` 参数 | PowerShell |
+| --- | --- | --- |
+| 交给窗口 | `{"path":"D:\\图纸\\总装.zip"}` | `& $pbs guided 'D:\图纸\总装.zip'` |
+| 内置示例 | `{"sample":true}` | `& $pbs guided --sample` |
+| 读取状态 | `{"id":"012345abcdef"}` | `& $pbs guided --id 012345abcdef` |
+
+- 只用本机绝对路径，可选 ZIP、STEP、STP、STL、SLDPRT 或 SLDASM。MCP 必须先有模型目录授权。不要传入目录、`job`、输出路径、审批编号或自由表单。ZIP 只读校验与模型指纹检查不执行 CAD 转换。
+- 首次请求只发一次。`opening` 表示正在启动，`waiting` 等待人选择，`running` 表示正在处理。使用同一渠道和 `id` 间隔数秒轮询。若收到带 `operation` 的结果，先用 `pbs_query` 取回该操作的向导编号。勿用 `pbs_query` 查询向导 `id`。
+- `done` 后汇报 `selected`、`pieces`、`plates`、`manual`、`holesEdited`、`cuts`、`output`、`studioOpen`。`warnings` 仅列前六条，`warningCount` 为总数。`studioOpen.status=requested` 表示已经请求打开首盘。退出、失败或需处理时说明 `closed`、`failed` 或 `needs_input`，附 `step` 和 `message`，不得宣称完成或自动重跑。`desktopJob` 供用户从桌面历史中找回，需要 AI 续办时先主动分享取得 `job`。
+- 如提示版本不符，核实 MCP 配置、命令行绑定和技能都来自新版。保留旧窗口和已有任务，勿终止旧进程、替换同名安装或强行将请求交给旧版程序。
+
+## 后台任务先预检，一次确认
 
 1. 对模型先调用 `pbs_preflight`，参数见下方 `run` 选项，例如 `{"sample":true,"device":"h2s","to":"project","open_studio":true}`。PowerShell 用 `& $pbs preflight --sample --device h2s --to project --open-studio on`。预检默认 project，旧版直接 run 默认 plan。预检只读取模型指纹、压缩包目录、现有任务、模板与设置，不加载 CAD、生成任务、排盘或启动 Studio。
 2. 查看 `brief`、`notes` 和 `plan`。完整说明 `source`、`settings`、`profile`、`process`、`infill`、`support`、`changes`、`compatibility`、`out` 及操作选项。用户一次确认后，调用 `pbs_run` 仅传 `{"approval":"本次预检编号"}`，或同一命令行渠道运行 `& $pbs run --approval 编号`。不要在预检脚本中接着自动执行。续办要附最新 `revision`，过期或计划变动要重新确认。审批编号仅绑定参数与数据，不能鉴别真人。仅在受信任的客户端使用。
-3. `needs_confirmation` 时禁止自动继续。`needs_input` 时汇总 `blockers`、`issues`、待定与失败行。不要自行选择兼容模式、切换输出或调整孔径。所有 MCP 新建或续办都需预检，包括示例、清单、只改设置和排盘。无审批编号时只会返回预检结果或待处理项。CLI 的直接 run 仍提供给人工命令行和既有本地脚本。
+3. `needs_confirmation` 时禁止自动继续。`needs_input` 时汇总 `blockers`、`issues`、待定与失败行。不要自行选择兼容模式、切换输出或调整孔径。所有后台 MCP 新建或续办都需预检，包括示例、清单、只改设置和排盘。无审批编号时只会返回预检结果或待处理项。CLI 的直接 run 仍提供给人工命令行和既有本地脚本。
 4. `open_studio` 对应 `--open-studio on|off`，仅限 project。未指定时沿用任务或 PBS 偏好，初始为开。多盘只请求打开首盘。`studioOpen.status` 可能是 `requested`、`skipped`、`failed` 或 `unavailable`，后两种说明没有完成启动，导出文件仍保留。
 5. `selected_only` 允许只导出已选范围，待定件留待手动。`skip_failed` 或 `--skip-failed` 只允许跳过有本地模型且逐件几何分析失败的行，结果见 `skippedRows`。没有授权不会跳过。原生转换未获授权、无有效剩余件、排盘失败或预设和安全拦截仍会停止。
 6. `risks` 中 `advisory` 只读，`proposals` 为该次排盘可选条目。`checks.placed` 表示已排盘，`xy`、`z` 和 `speed` 为通过、未通过或未核验。`maxZ` 是毫米。速度项只针对建议所需的打印速度限值依据，不能证明可安全上机。
@@ -84,6 +99,8 @@ if ($preview.ok -and '-X' -in $preview.available -and '+X' -in $preview.availabl
 报告 `stress` 峰值等效应力（MPa）、`travel` 最大位移（mm）及两档网格相对变化 `change`。`delta` 表示网格与几何体积的相对偏差。可对比镂空时 `baseline` 给出镂空前数值，`removed` 为去除体积比例。若有 `baselineIssue`，说明无法直接对比。所有比例以 1 为 100%。仅按均匀实心、线弹性模型估算，不计填充、层间破坏、接触和实际连接。不得宣称承载合格或给出安全载重保证。
 
 ## 逐件操作
+
+`pbs_query` 传 `{"job":"123456abcdef","detail":"parts","row":1}` 或执行 `show 编号 parts --row 1`，查看已保存的用途 `infillPurpose`、当前密度 `infill` 和只读试装建议 `infillSuggestion`。`kind` 为用途判断，`label` 为名称，`reason` 解释依据，`review` 提醒复核，`suggested` 是可选填充百分比或空值。查询不会修改设置，建议无法证明打印件强度。普通列表省略该建议。
 
 先用 `show` 核对行号，再用 `run --job 编号` 加以下选项。引号可避免 PowerShell 拆分逗号。默认只处理当前勾选范围。
 

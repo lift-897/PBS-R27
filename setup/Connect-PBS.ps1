@@ -16,7 +16,7 @@ $localData = [Environment]::GetFolderPath('LocalApplicationData')
 $programs = Join-Path $localData 'Programs\PBS-R27'
 $publisher = 'lift-897/PBS-R27'
 $package = 'PBS_R27_Beta_x64.zip'
-$pinnedTag = 'v0.7.3-beta.1'
+$pinnedTag = 'v0.7.4-beta.1'
 $lockFile = Join-Path (Split-Path -Parent $PSScriptRoot) 'release-lock.json'
 function Get-PbsLockHash {
     $hash = ''

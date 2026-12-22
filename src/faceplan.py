@@ -103,7 +103,108 @@ def _polygons(geom):
             yield from _polygons(sub)
 
 
-def _surfaces(mesh, seed, flats, depth, web):
+def _surface_depth(xy, z, ids, point):
+    """Depth on a curved wall at a probe in a projected cell, or no unique hit."""
+    triangles = xy[ids]
+    at = triangles[:, 0]
+    a, b, p = triangles[:, 1] - at, triangles[:, 2] - at, point - at
+    def det(x, y):
+        return x[:, 0] * y[:, 1] - x[:, 1] * y[:, 0]
+    area = det(a, b)
+    with np.errstate(divide='ignore', invalid='ignore'):
+        u, v = det(p, b) / area, det(a, p) / area
+    hit = (np.abs(area) > 1.e-10) & (u >= -1.e-8) & (v >= -1.e-8) & (u+v <= 1.+1.e-8)
+    if not hit.any():
+        return None
+    levels = z[ids[hit]]
+    depths = (levels[:, 0] * (1-u[hit]-v[hit]) + levels[:, 1] * u[hit] + levels[:, 2] * v[hit])
+    if np.ptp(depths) <= _EPS:
+        return float(depths.mean())
+
+
+def _through_panels(mesh, front, nearby, dots, xy, z, entry, data):
+    """Partition the selected projection into continuous, ordered material stacks.
+
+    Every contour must clear the boundaries of *each* layer. A wall's inner
+    loops remain protected even when another wall covers that opening. A
+    silhouette is never enough to infer a passage through a blind bore.
+    """
+    # A flat selection must not absorb a chamfer. Round tubes retain the same
+    # limited normal cone used when growing their entry patch.
+    threshold = math.cos(math.radians(30)) if data['curved'] else 1. - 1.e-5
+    parallel = nearby & (np.abs(dots) >= threshold)
+    groups = _groups(mesh, parallel, math.cos(math.radians(15)))
+    pieces, blockers = [], []
+    other = nearby.copy()
+    for ids in _by_area(groups, parallel, np.abs(dots) * mesh.area_faces, 128):
+        region = _projection(xy[ids])
+        if region.area < 1 or not region.intersects(entry):
+            continue
+        for poly in _polygons(region):
+            blockers.extend(shp.Polygon(ring) for ring in poly.interiors)
+        pieces.append((region, float(z[ids].min()), float(z[ids].max()), dots[ids[0]] > 0, ids))
+        other[ids] = False
+    if not pieces:
+        return
+    # Reject overlapping shadows of side holes, fillets, steps and any
+    # unclassified material. Do not use a coverage union for overlapping faces.
+    if other.any():
+        shadows = shp.polygons(xy[other])
+        blockers.extend(shadows[shp.area(shadows) > 1.e-10])
+    usable = entry.difference(shp.union_all(blockers, grid_size=1.e-6)) if blockers else entry
+    if usable.is_empty or usable.area < 1:
+        return
+
+    # Noding the projected edges prevents a single cutter from straddling a
+    # wall edge whose vertical faces have zero projected area.
+    boundaries = [usable.boundary] + [p.boundary for p, *_ in pieces]
+    lines = shp.union_all(boundaries, grid_size=1.e-6)
+    cells = shp.polygonize(shp.get_parts(lines))
+    for p in [usable, *(p for p, *_ in pieces)]:
+        shp.prepare(p)
+    zones = {}
+    for cell in _polygons(cells):
+        if cell.area < 1:
+            continue
+        probe = cell.representative_point()
+        if not usable.covers(probe):
+            continue
+        indexes = [i for i, (p, *_) in enumerate(pieces) if p.covers(probe)]
+        if not len(indexes) % 2:
+            continue
+        # On concentric curved skins the global depth intervals can overlap
+        # even when a local ray crosses each layer unambiguously.
+        if data['curved']:
+            pt = np.array(probe.coords[0])
+            last = _surface_depth(xy, z, np.flatnonzero(front), pt)
+            hits = {i: _surface_depth(xy, z, pieces[i][4], pt) for i in indexes}
+            if last is None or None in hits.values():
+                continue
+        else:
+            last = float(z[front].max())
+            hits = {i: pieces[i][1] for i in indexes}
+        stack = tuple(sorted(indexes, key=hits.get))
+        # Inward sweep starts inside the selected skin. Exit, re-enter, exit...
+        # The actual split must subsequently reproduce this whole stack.
+        for j, i in enumerate(stack):
+            if pieces[i][3] != bool(j % 2) or hits[i] <= last + _EPS:
+                break
+            last = hits[i] if data['curved'] else pieces[i][2]
+        else:
+            zones.setdefault(stack, []).append(cell)
+
+    ranked = sorted(zones.items(), key=lambda item: (-len(item[0]), -sum(c.area for c in item[1])))
+    for stack, cells in ranked[:9]:
+        layers = (len(stack) + 1) // 2
+        outer = pieces[stack[-1]][2]
+        # Air between walls contributes no removed volume. The thickness bound
+        # uses the deepest exit and nearest entry on each traversed wall.
+        material = sum(pieces[i][2] for i in stack[::2]) - sum(pieces[i][1] for i in stack[1::2])
+        yield shp.union_all(cells), dict(data, depth=float(z.max())+_OVER, thickness=outer,
+                                         materialDepth=material, through=True, throughAll=True, layers=layers)
+
+
+def _surfaces(mesh, seed, flats, depth, web, *, through_all=False):
     """Yield safe through-cut regions and, if requested, blind pockets."""
     n = np.asarray(mesh.face_normals[seed])
     dots = mesh.face_normals @ n
@@ -148,11 +249,14 @@ def _surfaces(mesh, seed, flats, depth, web):
     nearby = ((xy.min(axis=1) < xymax + _EPS).all(axis=1)
               & (xy.max(axis=1) > xymin - _EPS).all(axis=1)
               & ~front & (upper > -_OVER - _EPS))
-    opposite = nearby & (dots < -.45) & (upper > .1)
-    backs = _groups(mesh, opposite, math.cos(math.radians(22)))
     data = dict(origin=(origin @ frame).tolist(), u=u.tolist(), v=v.tolist(),
                 normal=n.tolist(), curved=bool(curved), axis='XYZ'[np.argmax(abs(n))],
                 face=dict(normal=n.tolist(), point=mesh.triangles_center[seed].tolist()))
+    if through_all:
+        yield from _through_panels(mesh, front, nearby, dots, xy, z, entry, data)
+        return
+    opposite = nearby & (dots < -.45) & (upper > .1)
+    backs = _groups(mesh, opposite, math.cos(math.radians(22)))
 
     def screen(region, distance, exit_mask, blind):
         # Include hidden cross-drillings, counterbores, enclosed cavities,
@@ -228,7 +332,7 @@ def _candidates(region, cell, margin, gap):
 
 def _choose(region, params, data, budget, web, config):
     kinds, fillets, margin, gap, size = params
-    depth = data['thickness']
+    depth = data.get('materialDepth', data['thickness'])
     scale = np.ptp(np.array(region.bounds).reshape(2, 2), axis=0)
     # Thickness alone can overestimate web widths on narrow brackets.
     span = min(scale.min(), 2 * region.area / max(region.length, _EPS))
@@ -311,6 +415,8 @@ def _report(region, data, params, choice, config, fraction, budget, volume):
                     panel=data['panel'])
     if config.get('depth') not in (None, '', 'auto'):
         settings['depth'] = data['depth']
+    if data.get('throughAll'):
+        settings['throughAll'] = True
     # Keep the actual grid, not just the minimum spacing: reopening must
     # reproduce even sparse automatic patterns exactly, without another search.
     settings['centers'] = points.tolist()
@@ -319,11 +425,13 @@ def _report(region, data, params, choice, config, fraction, budget, volume):
         warnings.append('曲面按局部切平面投影，切口方向一致，请复核背面出口。')
     if not data['through']:
         warnings.append('已按指定深度保留底壁，本次镂空未贯穿。')
+    if data.get('throughAll'):
+        warnings.append(f"沿选面内法线贯穿 {data['layers']} 层材料。请核对内部空腔、背面出口和密封要求。")
     return dict(data, kinds=order, count=len(points), counts=dict(Counter(order)),
                 centers=points.tolist(), loops=loops, outlines=outlines, radii=radii,
                 turn=turn, size=size, margin=margin, gap=gap, maxFraction=fraction,
                 strength=settings['strength'], regionArea=region.area, clearance=clearance,
-                removedPct=round(100 * area * data['thickness'] / volume, 2),
+                removedPct=round(100 * area * data.get('materialDepth', data['thickness']) / volume, 2),
                 areaPct=round(100 * area / region.area, 2), warnings=warnings, config=settings)
 
 
@@ -337,6 +445,9 @@ def plan(mesh, config):
     if any(p is not None and p < web for p in params[2:4]):
         raise ValueError(f'当前强度档的最小留边和筋宽为 {web:g} mm，请增大留边或间距。')
     depth = _number(config.get('depth'), '切入深度', .2)
+    through_all = config.get('throughAll', False)
+    if type(through_all) is not bool or (through_all and depth is not None):
+        raise ValueError('贯穿全部必须使用自动深度。指定切入深度时请关闭贯穿全部。')
     if 'turn' in config and not isinstance(config['turn'], bool):
         raise ValueError('请重新选择图形方向。')
     if not isinstance(mesh, trimesh.Trimesh) or not mesh.is_volume:
@@ -347,27 +458,43 @@ def plan(mesh, config):
     if panel is not None and (type(panel) is not int or not 0 <= panel <= 8):
         raise ValueError('镂空区域编号无效，请重新点选表面。')
     best = None
-    score = -math.inf
+    score = (0, -math.inf)
     for seed in _seeds(mesh, config.get('face'), flats):
-        for idx, (region, data) in enumerate(_surfaces(mesh, seed, flats, depth, web)):
+        for idx, (region, data) in enumerate(_surfaces(mesh, seed, flats, depth, web,
+                                                     through_all=through_all)):
             if panel is not None and panel != idx:
                 continue
+            if through_all and data['layers'] < score[0]:
+                # Through panels are ordered by number of complete walls.
+                # A broad solid rim must not displace a feasible multi-wall cut.
+                break
             data['panel'] = idx
-            budget = fraction * min(region.area, volume / data['thickness'])
+            budget = fraction * min(region.area, volume / data.get('materialDepth', data['thickness']))
             choice = _choose(region, params, data, budget, web, config)
             if choice is None and (params[2] is None or params[3] is None):
                 minimal = (*params[:2], params[2] or web, params[3] or web, params[4])
                 choice = _choose(region, minimal, data, budget, web, config)
             if choice is not None:
+                # An explicit pick can have several valid panels. A manual
+                # centre over a hollow wall may miss the outer rim but fit
+                # the next panel. Never switch the selected face or panel.
+                if (panel is None and config.get('face') is not None and config.get('centers') is not None
+                        and not shp.covers(region, shp.points(choice[0])).all()):
+                    continue
                 report = _report(region, data, params, choice, config, fraction, budget, volume)
                 if panel is not None or config.get('centers') is not None:
                     return report
                 # Prefer broad, shallow walls, avoiding long drilled tunnels.
                 value = report['areaPct'] * region.area / (1. + data['thickness'] / 20.)
-                if value > score:
-                    best, score = report, value
+                rank = (data.get('layers', 1), value)
+                if rank > score:
+                    best, score = report, rank
                 if report['removedPct'] >= fraction * 85:
                     return best
     if best is not None:
         return best
+    if through_all:
+        raise ValueError('贯穿路径越界、靠近原孔或无法确认每层边缘。请减小图形、换面或关闭贯穿全部。')
+    if config.get('centers') is not None:
+        raise ValueError('镂空越界或位置不适用，请将图形移回所选面的可用区域。')
     raise ValueError('所选面缺少连续壁厚或空间不足。请换面、减小图形尺寸或指定较浅的切入深度。')

@@ -164,6 +164,8 @@ window.ondragleave=()=>document.body.classList.remove('drag');
 window.ondrop=e=>{e.preventDefault();document.body.classList.remove('drag');const files=e.dataTransfer.files;if(files.length===1)upload(files[0]);else msg('一次拖入一个压缩包或一个零件文件')};
 bind('brand',()=>job&&run('home'));bind('new',()=>pick('import'));bind('settings',prefs);bind('advanced',prefs);bind('all',batch);bind('save',()=>run('save'));bind('picture',showPicture);bind('piece',show3D);bind('tray',showTray);
 bind('clearWorkspace',()=>job&&run('home',{clearWorkspace:true}));
+bind('startWizard',()=>window.pbsWizard.start());
+bind('infillAssist',()=>window.pbsInfill.open());
 bind('native',native);bind('read',()=>checkSelection(false));bind('result',results);bind('angles',fineTune);bind('downTool',()=>turnMode(!pickingFace));
 bind('top',()=>view?.top());bind('reset',()=>view?.reset());bind('plan',()=>checkSelection(true));bind('projectExport',()=>exportCheck('project'));bind('pathReview',()=>exportCheck('preview'));bind('noRelease',explainRelease);
 bind('notices',()=>modal('核对提示',warnings().map(w=>note(w)).join('')||note('没有其他识别异常。请确认数量与孔的用途。',false)));
@@ -202,6 +204,7 @@ async function init(){
   await reload();
   host?.postMessage('ready');
   updates.start();
+  if(state.wizard?.active)setTimeout(()=>window.pbsWizard.start(),0);
  }catch(e){modal('界面加载失败',note(e.message))}
  finally{$('working').hidden=true;locked=false}
 }

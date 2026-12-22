@@ -1,0 +1,22 @@
+#fillPanel{width:min(1160px,96vw);max-width:96vw;max-height:94vh;box-sizing:border-box;background:var(--surface);color:var(--ink);padding:20px;border:1px solid var(--edge);border-radius:18px;box-shadow:0 25px 100px #0009;overflow:auto}
+#fillPanel[open]{display:flex;flex-direction:column;gap:13px}
+#fillPanel::backdrop{background:#020909ac;backdrop-filter:blur(4px)}
+#fillPanel .fillBar{display:flex;align-items:center;gap:9px;flex-wrap:wrap}
+#fillPanel h2{margin:0;font-size:21px}
+#fillPanel .fillHelp{color:var(--secondary);font-size:13px;border-left:3px solid var(--primary);padding-left:12px}
+#fillPanel small,#fillChanges{display:block;font-size:13px;color:var(--faint)}
+#fillPanel #fillScroll{overflow:auto;border:1px solid var(--line);border-radius:10px;max-height:56vh;min-height:96px}
+#fillPanel table{width:100%;border-collapse:separate;border-spacing:0;text-align:left;font-size:13px;line-height:1.48}
+#fillPanel th{position:sticky;top:0;z-index:1;background:var(--raised);font-weight:600;white-space:nowrap}
+#fillPanel td,#fillPanel th{border-bottom:1px solid var(--line);padding:10px 8px}
+#fillPanel td:nth-child(2){width:28%;min-width:140px;overflow-wrap:anywhere}
+#fillPanel .why{min-width:160px;color:var(--secondary)}
+#fillPanel .check{color:var(--warn)}
+#fillPanel .reference,#fillCount{color:var(--accent);white-space:nowrap}
+#fillPanel .rate,#fillPercent{width:71px;min-width:0;text-align:right}
+#fillPanel input:invalid{border-color:var(--err)}
+#fillPanel .kind{width:156px;max-width:17vw}
+#fillFind{width:189px}
+#fillPanel tr:hover{background:var(--hover)}
+#fillPanel .spacer{flex:1}
+@media(max-height:740px){#fillPanel{padding:14px;gap:9px}#fillPanel td,#fillPanel th{padding:6px}}

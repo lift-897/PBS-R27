@@ -128,7 +128,14 @@ def run(tmp):
         assert info["protocolVersion"]=="2025-11-25"
         client.request("notifications/initialized",notify=True)
         tools=client.request("tools/list")["tools"]
-        assert {t["name"] for t in tools}=={"pbs_catalog","pbs_query","pbs_preflight","pbs_update","pbs_run","pbs_gui","pbs_statics","pbs_path_review"}
+        assert {t["name"] for t in tools}=={"pbs_catalog","pbs_query","pbs_preflight","pbs_update","pbs_guided","pbs_run","pbs_gui","pbs_statics","pbs_path_review"}
+        assert info["serverInfo"]["version"]=="0.7.4"
+        for args in ({},{"sample":False},{"sample":True,"path":str(src)},{"sample":True,"confirmed":True},
+                     {"sample":True,"trust_sw":True},{"sample":True,"device":"h2s"},{"sample":True,"out":str(root)},
+                     {"sample":True,"id":"a"*12},{"id":"../bad"},{"job":ident}):
+            client.request("tools/call",error=-32602,name="pbs_guided",arguments=args)
+        client.call("pbs_guided",id="a"*12,fail=True)
+        client.call("pbs_guided",path=str(src),fail=True)
         devices=client.call("pbs_catalog")
         assert devices["strict_official_default"] is True and "update" in devices
         for invalid in (dict(action="prepare",tag="v0.8.0",sha256="a"*64),
@@ -151,6 +158,7 @@ def run(tmp):
         client.call("pbs_run",fail=True,sample=True,to="project",out=str(models))
         app.action("aiAllow",dict(path=str(models)))
         assert app.state()["ai"]["roots"]==[str(models)]
+        client.call("pbs_guided",path=str(models),fail=True)
         denied=[str(engine.ROOT/"sample.zip"),str(models/"../example.step"),str(models/"a:bad"),
                 str(models/"notes.txt"),str(models/"unknown.exe"),r"\\invalid\example\bad.zip","--help"]
         for path in denied:
@@ -215,6 +223,11 @@ def run(tmp):
         job=client.run(path=str(beam),device="h2s")
         assert job["status"]=="needs_confirmation" and job["plan"]["to"]=="plan"
         job=client.run(approval=job["approval"])
+        compact=client.call("pbs_query",job=job["job"],detail="parts")["parts"][0]
+        row=client.call("pbs_query",job=job["job"],detail="parts",row=1)["parts"][0]
+        assert "infillSuggestion" not in compact and row["infillPurpose"]=="auto"
+        assert {"kind","label","suggested","reason","review"}<=row["infillSuggestion"].keys()
+        assert row["infill"]==compact["infill"] and client.call("pbs_query",job=job["job"])==job
         query=dict(job=job["job"],revision=job["revision"],row=1,copy=1)
         preview=client.run("pbs_statics",**query,mode="preview",background=True)
         assert {"-X","+X"}<=set(preview["available"]) and "cells" not in preview
@@ -229,7 +242,7 @@ def run(tmp):
         client.call("pbs_path_review",fail=True,job=job["job"],revision=job["revision"])
         client.call("pbs_query",fail=True,job=listing["job"])
         client.call("pbs_run",fail=True,path=str(src),to="list")
-        print("PASS legacy handshake, 8 schemas, authorized area, revision and revocation",flush=True)
+        print("PASS legacy handshake, 9 schemas, authorized area, revision and revocation",flush=True)
 
         origin=client.call("pbs_query",job=ident)
         assert origin["status"]=="shared" and origin["strict_official"] is True

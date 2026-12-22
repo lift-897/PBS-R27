@@ -50,6 +50,11 @@ class Http(http.server.BaseHTTPRequestHandler):
    route=url.path[len(prefix):]
    if post:
     size=int(self.headers.get('Content-Length','0'))
+    if route=='api/wizard':
+     require(0<size<=1024 and self.headers.get_content_type()=='application/json' and app.wizard,'无效向导请求')
+     data=json.loads(self.rfile.read(size))
+     require(isinstance(data,dict),'无效向导步骤')
+     return self.reply(app.wizard.progress(data))
     if route=='api/update':
      require(0<size<=2048 and self.headers.get_content_type()=='application/json','无效更新请求')
      import pbs_update
@@ -72,7 +77,7 @@ class Http(http.server.BaseHTTPRequestHandler):
       uploads.pop(temp.name,None)
       discard_upload(temp,path)
       raise
-    require(route in ('storage','favorite','autoOpenStudio','aiOpen','aiShare','aiAllow','aiRemove','import','sample','open','native','analyze','prepare3d','save','plan','rotate','export','home','template','restore','out','studio',
+    require(route in ('wizardImport','storage','favorite','autoOpenStudio','aiOpen','aiShare','aiAllow','aiRemove','import','sample','open','native','analyze','prepare3d','save','plan','rotate','export','home','template','restore','out','studio',
                       'statics','recover','handoff','cutPreview','cutApply','cutClear','guard','risk','weigh','stock','safety','previewPrint','releasePrint','cancelPrint') and size<12*1024*1024 and self.headers.get_content_type()=='application/json','无效任务')
     d=json.loads(self.rfile.read(size))
     if d.get('uploaded'):
@@ -116,7 +121,11 @@ class Http(http.server.BaseHTTPRequestHandler):
   except Exception as e:self.reply({'error':str(e)[:350]},400)
 if __name__=='__main__':
  app=Engine();uploads={}
- if '--last' in sys.argv and app.history():app.start('open',{'which':app.history()[0]['key'],'startup':True})
+ if '--guided' in sys.argv:
+  import guided
+  require(len(sys.argv)==3 and sys.argv[1]=='--guided','引导编号无效')
+  app.wizard=guided.Guided(DATA,sys.argv[2])
+ elif '--last' in sys.argv and app.history():app.start('open',{'which':app.history()[0]['key'],'startup':True})
  server=LocalServer(('127.0.0.1',0),Http)
  host='127.0.0.1:'+str(server.server_address[1]);origin='http://'+host;prefix='/'+secrets.token_urlsafe(26)+'/'
  print(origin+prefix,flush=True)
@@ -129,4 +138,5 @@ if __name__=='__main__':
  threading.Thread(target=warm_geometry,daemon=True).start()
  server.serve_forever(poll_interval=.15)
  server.server_close()
+ if app.wizard:app.wizard.close()
  for folder,path in list(uploads.values()):discard_upload(folder,path)

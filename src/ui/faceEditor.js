@@ -16,9 +16,11 @@ function openCut(){
   '<div class="cutBody"><div class="cutOptions"><fieldset id="cutInputs">'+
   '<h3>图形 <small>多选可交替排列</small></h3><div class="patternGrid">'+picker+'</div>'+
   '<div class="row"><h3>留料策略</h3><select class="right" id="strength" aria-label="留料策略"><option value="sturdy">保守 · 最多去除 12%</option><option value="balanced">均衡 · 最多去除 22%</option><option value="light">轻量 · 最多去除 32%</option></select></div>'+
+  '<div class="row"><h3>切入范围</h3><select class="right" id="cutScope" aria-label="切入范围"><option value="wall">单壁或指定深度</option><option value="all">贯穿所有材料层</option></select></div>'+
+  '<small id="cutScopeHint"></small>'+
   '<div class="row"><h3>尺寸 <small>mm</small></h3><button class="flat right" id="autoCut">恢复自动推荐</button></div>'+
   '<div class="cutDims">'+input('margin','最小留边',1.2)+input('gap','最小净距',1.2)+input('size','图形长径',2.4)+input('depth','切入深度',.2)+'</div>'+
-  '<small><span id="minWeb"></span>留空自动计算，填深度可保留底壁。</small>'+
+  '<small><span id="minWeb"></span>留空自动计算。</small>'+
   '<div id="fillets"><div class="row"><h3>圆角</h3><select class="right" id="cornerMode" aria-label="圆角模式"><option value="auto">一键圆角</option><option value="manual">分别指定半径</option><option value="off">不倒圆角</option></select></div>'+
   '<div id="radii" class="cutDims">'+radiused.map(k=>'<label id="radRow'+k+'">'+shapes[k]+' R<input type="number" step="any" min="0" placeholder="自动" id="rad'+k+'" value="'+esc(old?.fillet?.[k]??'')+'"></label>').join('')+'</div></div></fieldset>'+
   '<button class="soft" id="computeCut">计算推荐并预览</button>'+
@@ -37,6 +39,7 @@ function openCut(){
  const active=()=>!dead&&$('dialog').open&&$('cutInputs')===panel;
  const selectedShapes=()=>[...panel.querySelectorAll('[name=pattern]:checked')].map(i=>i.value);
  $('strength').value=old?.strength||'balanced';
+ $('cutScope').value=old?.throughAll?'all':'wall';
  if(old?.fillet&&typeof old.fillet==='object')mode.value='manual';
  if(old?.fillet===0)mode.value='off';
  $('dialog').addEventListener('close',()=>{dead=true;clearTimeout(timeout);model.dispose()},{once:true});
@@ -79,7 +82,7 @@ function openCut(){
    if(!active()||page!=='pick')return;
    model.setDown('-Z');model.onSurface=pick;
   }else{
-   label.textContent=(r.curved?'曲面投影':'平面')+' · '+(r.through?'贯穿所选壁':'切深 '+num(r.depth)+' mm')+' · 拖动旋转';
+   label.textContent=(r.curved?'曲面投影':'平面')+' · '+(r.throughAll?'贯穿最多 '+r.layers+' 层':r.through?'贯穿所选壁':'切深 '+num(r.depth)+' mm')+' · 拖动旋转';
    await model.part({id:p.id,geo:{holes:[]}},'',cutURL(candidate));
    if(!active()||page!=='preview')return;
    const axis='XYZ'.indexOf(r.axis);
@@ -94,10 +97,16 @@ function openCut(){
  }
  function config(){
   const keys=selectedShapes(),fillet=mode.value==='manual'?Object.fromEntries(keys.filter(k=>radiused.includes(k)).map(k=>[k,read('rad'+k)])):mode.value==='off'?0:'auto';
-  return {shapes:keys,margin:read('margin'),gap:read('gap'),size:read('size'),depth:read('depth'),fillet,strength:$('strength').value,face}
+  const scope=$('cutScope').value==='all'?{throughAll:true}:{depth:read('depth')};
+  return {shapes:keys,margin:read('margin'),gap:read('gap'),size:read('size'),...scope,fillet,strength:$('strength').value,face}
  }
  function invalidate(){
   candidate=null;clearTimeout(timeout);history.length=0;
+  const all=$('cutScope').value==='all';
+  if(all)$('depth').value='';
+  $('depth').disabled=all;
+  $('cutScopeHint').textContent=all?'沿所选面向内穿透多层壁，包括背壁。请核对背面结构、走线与承载。':'默认仅贯穿所选壁。需保留底壁时，填写切入深度。';
+  $('cutScopeHint').classList.toggle('medium',all);
   const keys=selectedShapes();
   $('minWeb').textContent='当前最小留边和净距 '+({sturdy:2.4,balanced:1.6,light:1.2})[$('strength').value]+' mm。';
   $('fillets').hidden=!keys.some(k=>radiused.includes(k));
@@ -122,6 +131,7 @@ function openCut(){
   for(const key of radiused)$('rad'+key).placeholder='荐 '+num(r.radii[key]||0);
   const tally=Object.entries(r.counts).map(([k,n])=>shapes[k]+' × '+n+(r.radii[k]?' · R'+num(r.radii[k]):'')).join('　');
   out.innerHTML='<b>'+r.count+' 处镂空　去除 '+num(r.removedPct)+'% 体积</b><p>'+esc(tally)+'</p><small>留边 '+num(r.margin)+' · 净距 '+num(r.gap)+' · 长径 '+num(r.size)+' mm<br>实测最小留边 '+num(r.clearance)+' mm · 选面开孔率 '+num(r.areaPct)+'%<br>横纵截线抽样最小净宽保留 '+num(r.sectionPct)+'%（投影）</small>';
+  if(r.throughAll)out.insertAdjacentHTML('beforeend','<small class="medium">贯穿最多 '+num(r.layers)+' 层 · 计算深度 '+num(r.depth)+' mm（含穿出余量）</small>');
   hint(r)
  }
  async function compute(options,move=false,back=false){
@@ -131,6 +141,7 @@ function openCut(){
   let cfg;
   try{cfg=options||config()}catch(e){warning.textContent=e.message;return}
   panel.disabled=button.disabled=locked=true;actions();
+  if($('endWizard'))$('cancel').disabled=$('endWizard').disabled=true;
   label.textContent='正在校验几何…';button.textContent='正在计算…';
   warning.textContent='正在检查原孔、留边和间距，并校验切割后的实体。';
   try{
@@ -154,7 +165,10 @@ function openCut(){
    }
   }finally{
    locked=false;
-   if(active()){panel.disabled=button.disabled=false;button.textContent='重新计算并预览';actions()}
+   if(active()){
+    if($('endWizard'))$('cancel').disabled=$('endWizard').disabled=false;
+    panel.disabled=button.disabled=false;button.textContent='重新计算并预览';actions()
+   }
   }
  }
  function relocate(centers,back=false){

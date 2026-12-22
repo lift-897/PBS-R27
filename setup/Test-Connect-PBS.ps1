@@ -79,7 +79,7 @@ function Test-PbsStaging {
         $staged = @(Get-ChildItem -LiteralPath $programs -Directory -Force -Filter '.pbs-stage-*')
         if ($staged.Count -ne 1) { throw 'Missing failed staging directory' }
         # Only mock package verification after exercising the real failed check.
-        function Test-PbsInstallationFiles { return '0.7.3' }
+        function Test-PbsInstallationFiles { return '0.7.4' }
         Expand-PbsPackage $zip $dest $release $true
         Assert-PbsRejected { Expand-PbsPackage $zip $dest $release $true } 'already exists'
         Assert-PbsRejected { Find-PbsInstallation } 'prepared'

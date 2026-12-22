@@ -68,9 +68,11 @@ def mcp(opts):
             rpc("notifications/initialized")
             available = {t["name"] for t in rpc("tools/list")["tools"]}
             expected = set(TOOLS)
-            if init["serverInfo"].get("version") in ("0.7.2", "0.7.3"):
+            if init["serverInfo"].get("version") in ("0.7.2", "0.7.3", "0.7.4"):
                 expected.update({"pbs_statics", "pbs_path_review"})
-            if init["serverInfo"].get("version") == "0.7.3":
+            if init["serverInfo"].get("version") == "0.7.4":
+                expected.add("pbs_guided")
+            if init["serverInfo"].get("version") in ("0.7.3","0.7.4"):
                 expected.update({"pbs_preflight", "pbs_update"})
             require(expected <= available, "missing tools")
             catalog = tool("pbs_catalog")

@@ -42,22 +42,26 @@ def _checked_components(solid, backend):
     return bodies
 
 
-def _check_chips(chips, polygons):
-    # A cutter crossing another wall produces two chips. Each cutting prism
-    # must also be fully backed by material despite a possible curved surface.
-    if len(chips) != len(polygons):
+def _check_chips(chips, polygons, *, through_all=False, depth=None):
+    # Each layer must produce a separate, full-footprint chip. Normal cuts
+    # retain the one-chip rule, even when a caller requests a long depth.
+    if not through_all and len(chips) != len(polygons):
         raise ValueError('镂空未完全落在所选壁面或穿过多层结构，请调整位置或深度。')
-    unmatched = list(polygons)
+    intervals = [[] for _ in polygons]
+    boxes = np.array([p.bounds for p in polygons])
     for chip in chips:
         bounds = np.array(chip.bounding_box())
-        if bounds[5] >= _ENTRY - _TOL:
+        if not np.isfinite(bounds).all() or bounds[5] >= _ENTRY - _TOL:
             raise ValueError('镂空入口与其他结构干涉，请更换位置。')
+        if through_all and (bounds[2] <= -depth + _TOL or bounds[5]-bounds[2] <= _TOL):
+            raise ValueError('无法确认贯穿出口或材料层厚度。')
         xy_bounds = bounds[[0, 1, 3, 4]]
-        match = next((i for i, p in enumerate(unmatched)
-                      if np.max(np.abs(xy_bounds - p.bounds)) < _TOL), None)
-        if match is None:
+        matches = np.flatnonzero(np.max(np.abs(xy_bounds - boxes), axis=1) < _TOL)
+        if len(matches) != 1:
             raise ValueError('镂空在零件边缘缺料，请重新选面或移动轮廓。')
-        p = unmatched.pop(match)
+        index = matches[0]
+        p = polygons[index]
+        intervals[index].append((bounds[2], bounds[5]))
         raw = chip.to_mesh64()
         xy = raw.vert_properties[raw.tri_verts, :2]
         a = xy[:, 1] - xy[:, 0]
@@ -65,6 +69,13 @@ def _check_chips(chips, polygons):
         area = np.maximum(a[:, 0] * b[:, 1] - a[:, 1] * b[:, 0], 0.).sum() * .5
         if abs(area - p.area) > max(_TOL, p.area * 1.e-6):
             raise ValueError('镂空覆盖已有孔槽或多层结构，请调整位置。')
+    for stack in intervals:
+        stack.sort()
+        if not stack or (not through_all and len(stack) != 1):
+            raise ValueError('镂空未完整覆盖所选材料，请调整位置。')
+        if any(a[1]+_TOL >= b[0] for a,b in zip(stack, stack[1:])):
+            raise ValueError('贯穿路径中的材料层重叠，无法可靠确认出口。')
+    return [len(stack) for stack in intervals]
 
 
 def _check_group(bodies, tools, limit, backend):
@@ -82,7 +93,8 @@ def _check_group(bodies, tools, limit, backend):
             raise ValueError(f'镂空去除单个实体的体积超过 {limit:.1%}，请减小尺寸。')
 
 
-def cut(mesh, origin, u, v, normal, loops, depth=None, *, margin=0, gap=0, max_fraction=.32):
+def cut(mesh, origin, u, v, normal, loops, depth=None, *, margin=0, gap=0, max_fraction=.32,
+        through_all=False, return_layers=False):
     """Cut disjoint polygons in millimetres without modifying the input.
 
     origin lies at the outside of the selected patch. Positive depth goes
@@ -112,7 +124,9 @@ def cut(mesh, origin, u, v, normal, loops, depth=None, *, margin=0, gap=0, max_f
         depth = through if depth is None else float(depth)
         if not np.isfinite(depth) or depth <= 0 or through <= _ENTRY:
             raise ValueError('镂空深度无效或所选面朝向错误。')
-        depth = min(depth, through)
+        if type(through_all) is not bool or (through_all and depth < through - _TOL):
+            raise ValueError('贯穿全部必须使用完整投影深度。')
+        depth = through if through_all else min(depth, through)
         polygons = _profiles(loops, gap, margin, verts)
         mirrored = np.linalg.det(frame) < 0
         faces = mesh.faces[:, ::-1] if mirrored else mesh.faces
@@ -129,7 +143,8 @@ def cut(mesh, origin, u, v, normal, loops, depth=None, *, margin=0, gap=0, max_f
             raise ValueError('镂空将切断零件或移除独立实体，请调整位置。')
         if len(before) > 1:
             _check_group(before, tools, limit, backend)
-        _check_chips(_checked_components(removed, backend), polygons)
+        layers = _check_chips(_checked_components(removed, backend), polygons,
+                              through_all=through_all, depth=depth)
         volume = float(source.volume())
         loss = float(removed.volume())
         if loss > volume * limit + _TOL:
@@ -142,7 +157,7 @@ def cut(mesh, origin, u, v, normal, loops, depth=None, *, margin=0, gap=0, max_f
         out = trimesh.Trimesh(vertices, faces, process=False)
         if not out.is_volume or not np.isfinite(out.vertices).all():
             raise ValueError('镂空后网格未封闭，请调整轮廓或更换面。')
-        return out
+        return (out, layers) if return_layers else out
     except ValueError:
         raise
     except Exception as exc:

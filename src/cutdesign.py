@@ -65,9 +65,15 @@ def preview(source, meshfile, dest, changes, label, config, progress, *, cache=N
         r = faceplan.plan(mesh, config)
         progress("校验截面、剩余实体与切片网格")
         r["sectionPct"] = section_sample(r)
-        out = meshcut.cut(mesh, r["origin"], r["u"], r["v"], r["normal"],
-                          r["loops"], r["depth"], gap=r["gap"], margin=r["margin"],
-                          max_fraction=r["maxFraction"])
+        out, layers = meshcut.cut(mesh, r["origin"], r["u"], r["v"], r["normal"],
+                                  r["loops"], r["depth"], gap=r["gap"], margin=r["margin"],
+                                  max_fraction=r["maxFraction"], through_all=r.get("throughAll", False),
+                                  return_layers=True)
+        if r.get("throughAll"):
+            if any(n != r["layers"] for n in layers):
+                raise ValueError("实际切削层数与投影不一致，已停止贯穿。请换面或移动图形。")
+            r["layerCounts"] = layers
+            r["layers"] = max(layers)
         target = Path(tmp) / "cut.stl"
         out.export(target)
         check = trimesh.load_mesh(target)

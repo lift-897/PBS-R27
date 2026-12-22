@@ -93,6 +93,7 @@ def hole_edits(part,update):
 
 class Engine:
  def __init__(self):
+  self.wizard=None
   self.jobs=DATA/'jobs';self.jobs.mkdir(exist_ok=True)
   self.db=DATA/'preferences.json'
   self.pref=read(self.db) if self.db.exists() else dict(studio=detect(),out=str(DATA/'exports'),custom={})
@@ -160,7 +161,7 @@ class Engine:
  def history(self):
   return storage.history(self)
  def state(self):
-  import ai_bridge,slicer
+  import ai_bridge,slicer,infill
   studio=self.pref.get('studio')
   # Cache the picker only. Active jobs and every export use the checked settings.
   if self._picker is None or self._picker[0]!=studio or time.monotonic()-self._picker[1]>90:
@@ -178,7 +179,11 @@ class Engine:
     materials=self.material_catalog(m,opt['nozzle'],opt.get('diameter',.4))
    except (OSError,ValueError,TypeError,KeyError,IndexError) as exc:
     issue=str(exc)[:160]
-  return dict(releaseBlocked=True,releaseReason=slicer.RELEASE_BLOCK,storage=self.storage,job=self.p,plates=self.plates,result=self.result,toolResult=self.tool_result,history=self.history(),sw=self.sw,pref=self.pref,profiles=profiles,
+  hints={p['id']:infill.suggest(p,'auto') for p in self.p['parts']} if self.p else {}
+  for p in (self.p or {}).get('parts',[]):
+   hint=hints[p['id']]
+   hint['available']=infill.suggest(p,'bracket')['suggested'] is not None
+  return dict(infillPurposes=infill.PURPOSES,infillHints=hints,wizard=self.wizard.state() if self.wizard else None,releaseBlocked=True,releaseReason=slicer.RELEASE_BLOCK,storage=self.storage,job=self.p,plates=self.plates,result=self.result,toolResult=self.tool_result,history=self.history(),sw=self.sw,pref=self.pref,profiles=profiles,
               machines=devices,ai=ai_bridge.state(self),materials=materials,materialIssue=issue,mass=self.mass)
  def reset_layout(self):
   self.items=None;self.plates=None;self.result=None;self.originals={};self.mass=None
@@ -203,11 +208,11 @@ class Engine:
   self._lease=storage._pin(self.jobs.parent.resolve(),task.name)
   self.p=p;self.task=task;self.reset_layout()
   self.analyze([pt for pt in p['parts'] if pt['selected'] and pt.get('path')])
- def load(self,source,name):
+ def load(self,source,name,settings=None):
   task=storage.destination(self)/newname();task.mkdir()
   q=importer.scan(source,task,self.progress)
   require(q.get('parts') or q.get('roots'),'未找到可导入文件')
-  q.update(name=name,key=task.name,settings=base_config())
+  q.update(name=name,key=task.name,settings=dict(base_config(),**(settings or {})))
   self.prepare(q,task)
  def convert_pending(self,parts):
   # A failed worker or an incomplete batch must not block independent STEP/STL files.
@@ -288,7 +293,7 @@ class Engine:
   token=secrets.token_hex(12);dest=self.cut_path(key,token)
   changes=[h for h in pt['geo']['holes'] if h.get('delta') or h.get('target') is not None]
   config=d['config']
-  if source.suffix.lower()=='.stl' or any(k in config for k in ('face','strength','centers','depth')):
+  if source.suffix.lower()=='.stl' or any(k in config for k in ('face','strength','centers','depth','throughAll')):
    import cutdesign
    report=cutdesign.preview(source,self.mesh(pt),dest,changes,pt['name'],config,self.progress,
                             cache=self.cut_base,signature=pt['signature'])
@@ -364,6 +369,12 @@ class Engine:
   for a in self.p['parts']:
    t=changes.get(a['id'],{})
    if not t:continue
+   if 'infillPurpose' in t:
+    from infill import PURPOSES
+    kind=t['infillPurpose']
+    require(kind=='auto' or kind in PURPOSES,'零件用途无效。')
+    if kind=='auto':a.pop('infillPurpose',None)
+    else:a['infillPurpose']=kind
    q=int(t['qty']);f=int(t['infill'])
    require(1<=q<=1000000 and 0<=f<=100,'请检查件数和填充率')
    require(t['support'] in ('inherit','off','tree','normal','auto'),'无效支撑')
@@ -595,6 +606,11 @@ class Engine:
   save(folder/'核对记录.json',dict(mode=mode,settings=opt,profile=self.profile(m),safety=audit_record,stats=stats,manual=pending,trays=[[{k:v for k,v in it.items() if k!='path'} for it in tray] for tray in self.items],parts=[{k:v for k,v in p.items() if k not in ('path','signature')} for p in self.p['parts'] if p.get('selected')]))
   self.p['lastOutput']=str(folder)
  def action(self,op,d):
+  if self.wizard:self.wizard.before(self,op,d)
+  if op=='wizardImport':
+   require(self.wizard,'请从 AI 启动可视向导。')
+   self.wizard.load(self,d)
+   return
   if op=='autoOpenStudio':
    require(type(d.get('enabled')) is bool,'自动打开设置无效。')
    updated=dict(self.pref,autoOpenStudio=d['enabled'])
@@ -737,5 +753,10 @@ class Engine:
     self.status['error']=str(e)[:450] or '处理失败，请查看日志'
     with (DATA/'studio.log').open('a',encoding='utf8') as log:traceback.print_exc(file=log)
    finally:
+    if self.wizard:
+     try:self.wizard.after(self,op,self.status['error'])
+     except Exception:
+      # Status reporting must not roll back an already saved operator export.
+      with (DATA/'studio.log').open('a',encoding='utf8') as log:traceback.print_exc(file=log)
     self.status['rev']+=1;self.status['busy']=False
   threading.Thread(target=run,daemon=True).start()

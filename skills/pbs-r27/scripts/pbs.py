@@ -158,6 +158,10 @@ def arguments(argv=None):
         m.add_argument("--device", type=device_key, choices=DEVICES, default="h2d-right" if command=="materials" else None)
         m.add_argument("--diameter", type=float, default=.4)
         m.add_argument("--strict-official", choices=("on", "off"))
+    guided=cmds.add_parser("guided",allow_abbrev=False,help="打开 PBS 可视向导，或按编号查询进度。")
+    guided.add_argument("path",nargs="?")
+    guided.add_argument("--sample",action="store_true")
+    guided.add_argument("--id")
     g = cmds.add_parser("gui")
     g.add_argument("job")
     review = cmds.add_parser("path-review",allow_abbrev=False)
@@ -213,6 +217,8 @@ def arguments(argv=None):
     cmds.add_parser("preflight",parents=[r],add_help=False,allow_abbrev=False)
     r.add_argument("--approval")
     a = top.parse_args(argv)
+    if a.command=="guided":
+        need(sum((a.path is not None,a.sample,a.id is not None))==1,"请选择单个本机文件、--sample 或 --id。")
     if a.command=="statics":
         inputs = (a.mesh_id,a.fixed,a.load,a.force,a.e,a.nu)
         if a.mode=="preview":
@@ -244,6 +250,133 @@ def arguments(argv=None):
         if a.to in ("list", "inspect"):
             need(not a.guard and not a.mass, "逐件防炒面和重量复核需先排盘。")
     return a
+
+
+# Visual handoff uses the installed desktop, not the isolated headless job.
+# The CLI can open and observe it. Only a person in PBS can authorize work.
+def guided_desktop():
+    import win32api
+    exe=HOME/"PBS R27.exe"
+    message="可视向导需要同目录的 PBS R27 0.7.4 完整包。请核对 AI 的安装路径。"
+    need(exe.resolve()==exe and exe.is_file() and bridge.HOME==HOME,message)
+    try:
+        info=win32api.GetFileVersionInfo(str(exe),"\\")
+        versions=win32api.GetFileVersionInfo(str(exe),r"\VarFileInfo\Translation")
+        product=win32api.GetFileVersionInfo(str(exe),r"\StringFileInfo\%04x%04x\ProductName"%versions[0])
+    except Exception:
+        raise ValueError(message) from None
+    need(product=="PBS R27" and info["FileVersionMS"]==7 and info["FileVersionLS"]>>16==4,message)
+    return exe
+
+
+def guided_alive(launch):
+    """A reused process ID must not keep an interrupted wizard 'running'."""
+    import win32api, win32event, win32process
+    try:
+        process=win32api.OpenProcess(0x101000,False,launch["pid"])
+    except win32api.error as exc:
+        if exc.winerror==87:  # No matching process.
+            return False
+        raise ValueError("暂时无法核实 PBS 窗口状态，请稍后用同一编号查询。") from None
+    try:
+        created=win32process.GetProcessTimes(process)["CreationTime"].timestamp()
+        return (abs(created-launch["time"])<30 and
+                win32event.WaitForSingleObject(process,0)==win32event.WAIT_TIMEOUT)
+    finally:
+        process.Close()
+
+
+def guided_read(file):
+    need(file.resolve()==file and file.is_file() and file.stat().st_size<=256*1024,"向导记录无效，请核对编号。")
+    data=read(file)
+    need(isinstance(data,dict),"向导记录无效。")
+    return data
+
+
+def guided_status(folder,channel,refresh=True):
+    request=guided_read(folder/"request.json")
+    need(request.get("channel")==channel and request.get("version")==1 and request.get("id")==folder.name,
+         "向导编号、来源或当前调用渠道不匹配。")
+    launch=guided_read(folder/"launch.json")
+    need(launch["requestSha256"]==digest(folder/"request.json"),"向导请求已改变，请回到 PBS 核对。")
+    source=request["source"]
+    if MCP and source.get("sample") is not True:
+        need(Path(source["path"]).is_relative_to(source["root"]),"向导来源不在授权目录内。")
+        bridge.check_access(BASE,dict(access=source["root"]))
+    file=folder/"status.json"
+    data=guided_read(file) if file.is_file() else dict(id=folder.name,status="opening",message="正在启动 PBS 可视向导。")
+    state=data.get("status")
+    active=("opening","waiting","running")
+    need(data.get("id")==folder.name and state in (*active,"closed","failed","needs_input","done"),"向导状态无效。")
+    result=dict(id=folder.name,status=state,releaseBlocked=True)
+    for key in ("step","message","desktopJob"):
+        if isinstance(data.get(key),str):
+            result[key]=data[key][:300]
+    for key in ("files","plates","selected","pieces","manual","holesEdited","cuts"):
+        if type(data.get(key)) is int:
+            result[key]=data[key]
+    if data.get("output"):
+        output=data["output"]
+        need(isinstance(output,str) and Path(output).is_absolute() and not output.lower().endswith((".gcode",".gcode.3mf")),
+             "向导输出路径无效，请在 PBS 中核对。")
+        result["output"]=output
+    if isinstance(data.get("warnings"),list) and data["warnings"]:
+        result["warningCount"]=len(data["warnings"])
+        result["warnings"]=[str(v)[:180] for v in data["warnings"][:6]]
+    if isinstance(data.get("studioOpen"),dict):
+        result["studioOpen"]=fields(data["studioOpen"],"status","message")
+    if state in active and not guided_alive(launch):
+        # A final write may have raced with process exit. Re-read it once.
+        if refresh and file.is_file() and guided_read(file).get("status") not in active:
+            return guided_status(folder,channel,False)
+        result.update(status="closed",lastStatus=state,
+                      message="窗口已退出，未收到完成记录。请在 PBS 最近任务中核对进度。")
+    return result
+
+
+def guided(a):
+    root=BASE/"ai-guided"
+    channel="mcp" if MCP else "cli"
+    need(root.resolve()==root,"向导目录异常。")
+    if a.id is not None:
+        need(re.fullmatch("[0-9a-f]{12}",a.id),"向导编号无效。")
+        folder=root/a.id
+        need(folder.resolve()==folder and folder.is_dir(),"找不到该向导，请核对编号。")
+        return guided_status(folder,channel)
+    if a.sample:
+        source=dict(sample=True)
+    else:
+        import importer
+        allowed=bridge.authorized(BASE,a.path) if MCP else None
+        path=bridge._local(a.path)
+        need(path.is_file() and path.suffix.lower() in bridge.GEOMETRY|{".zip"},
+             "向导仅接受一个模型文件或 Pack and Go ZIP，不接受目录。")
+        before=path.stat()
+        counts,sha=inspect_source(path,single_file=True)
+        need(set(counts)&(importer.NEUTRAL|importer.SOLIDWORKS),"未找到可导入的模型文件。")
+        after=path.stat()
+        need((before.st_ino,before.st_size,before.st_mtime_ns)==(after.st_ino,after.st_size,after.st_mtime_ns)
+             and path.resolve()==path,"模型在检查期间发生变化，请重新核实。")
+        source=dict(path=str(path),sha256=sha)
+        if MCP:
+            need(allowed==bridge.authorized(BASE,str(path)),"授权已变更，请重新确认。")
+            source["root"]=allowed
+    exe=guided_desktop()
+    key=secrets.token_hex(6)
+    folder=root/key
+    need(folder.resolve()==folder,"向导目录异常。")
+    folder.mkdir(parents=True)
+    file=folder/"request.json"
+    write(file,dict(version=1,id=key,channel=channel,source=source))
+    env=dict(os.environ,SWPRINT_DATA=str(BASE))
+    env.pop("PBS_MCP_BRIDGE",None)
+    now=time.time()
+    checksum=digest(file)
+    process=subprocess.Popen([str(exe),"--guided",key],cwd=HOME,env=env,shell=False,
+                             stdin=subprocess.DEVNULL,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
+    write(folder/"launch.json",dict(pid=process.pid,time=now,requestSha256=checksum))
+    return dict(id=key,status="opening",releaseBlocked=True,
+                message="已请求打开 PBS 可视向导，请在窗口中选择机型并确认。可用同一编号查询进度。")
 
 
 def desktop(folder, idx):
@@ -313,6 +446,11 @@ def show(a, idx, job):
     for item in items:
         if a.row is not None and item.get("row") != a.row:
             continue
+        if a.detail=="parts" and a.row is not None:
+            import infill
+            source=job["parts"][a.row-1]
+            item.update(infillPurpose=source.get("infillPurpose") or "auto",
+                        infillSuggestion=infill.suggest(source))
         if a.filter=="pending" and (item["selected"] or item["state"]!="review"):
             continue
         if a.filter=="failed" and not (item.get("error") or item.get("plan_error") or item.get("blocked")):
@@ -823,7 +961,7 @@ def packed(data):
     return json.dumps(data,sort_keys=True,ensure_ascii=False,allow_nan=False,separators=(",",":")).encode("utf8")
 
 
-def inspect_source(path):
+def inspect_source(path,single_file=False):
     """Hash without extracting archives, loading CAD, or following linked files."""
     import importer
     files={}
@@ -870,7 +1008,7 @@ def inspect_source(path):
         else:
             add(path.name,path.stat().st_size)
         files[path.name]=digest(path)
-    return types,hashlib.sha256(packed(files)).hexdigest()
+    return types,files[path.name] if single_file else hashlib.sha256(packed(files)).hexdigest()
 
 
 def review_plan(a,folder,stage):
@@ -1085,6 +1223,8 @@ def main(a):
         studio=read(p).get("studio") if p.exists() else engine.detect()
         return dict(bridge=2, engine="0.7", releaseBlocked=True, sw=engine.cad_present(), studio=Path(studio or "").is_file(),
                     models=len(machines.MODELS), tools=len(DEVICES), outputs=["project","stl"])
+    if a.command=="guided":
+        return guided(a)
     if a.command=="update":
         return update(a)
     if a.command in ("materials","catalog"):

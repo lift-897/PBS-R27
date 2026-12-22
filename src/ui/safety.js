@@ -78,7 +78,7 @@ function sectionCard(z){
   '<div><b>'+esc(z.label)+' · 腔 '+(z.index+1)+'</b><small>XZ 中心剖面 · 腔体 '+z.size.join(' × ')+' mm · 腔顶高度 '+num(z.height)+' mm<br>水平短边 '+num(z.span)+' mm，仅为包围尺寸。实际桥接请看切片。</small>'+
   (!z.section.length||!z.outline.length?'<small>剖面不完整，请在可编辑工程中复核。</small>':z.enabled?'<label><input type="checkbox" data-mask="'+esc(z.key)+'"> 仅屏蔽此腔顶支撑</label>':'<small>此款支撑已关闭，无需额外屏蔽。</small>')+'</div></article>'
 }
-function safetyDialog(s,mode){
+function safetyDialog(s,mode,guided=false){
  const preview=mode==='preview',t=s.trust,p=s.profile;
  const device=toolLabel(s);
  const can=preview?s.preview===true&&s.releaseBlocked===true:s.project,extras=[...t.changes,...t.fields].filter(f=>f.source==='建议');
@@ -108,6 +108,7 @@ function safetyDialog(s,mode){
  '<section class="gateCheck"><h3>'+(preview?'实机与工艺确认':'工程内容')+'</h3>'+
  note('本版已停用上机文件导出。离线检查无法排除喷头碰撞。')+
  (can?checks.map(([k,text])=>'<label><input type="checkbox" data-confirm="'+k+'">'+esc(text)+'</label>').join('')+
+ (guided&&s.blocks.length?'<label class="high"><input id="ackLimits" type="checkbox"> 已了解切片限制。仅导出可编辑工程，禁止直接上机。</label>':'')+
  '<label><input id="confirmed" type="checkbox"> 已核对数量、孔径、逐件设置及输出范围</label>'+
  (preview?'<small>临时调用本机 Bambu Studio，清理切片后只显示报告，不连接打印机。</small>':studioChoice(true)+'<p>包含模型、摆放、工艺与模板配置。须在 Bambu Studio 重新切片，逐层复核挤出与空驶路径。</p>'):
  note(s.project?'请先处理临时切片限制，或导出可编辑工程复核。':strictOfficial()?'严格模式未通过。请核对内置模板和默认耗材，重新排盘，或仅导出不含工艺的 STL。':'模板存在风险。请还原可信基准，或只导出无机器设置的 STL。'))+
@@ -115,13 +116,13 @@ function safetyDialog(s,mode){
  modal('打印安全 · '+(preview?'路径风险检查':'可编辑工程'),body,can?(preview?'临时切片并检查路径':'导出可编辑工程'):'返回复核',()=>{
   if(!can)return;
   const verified=Object.fromEntries([...document.querySelectorAll('[data-confirm]')].map(c=>[c.dataset.confirm,c.checked]));
-  if(!$('confirmed').checked||Object.values(verified).includes(false))return false;
+  if(!$('confirmed').checked||$('ackLimits')&&!$('ackLimits').checked||Object.values(verified).includes(false))return false;
   const request={ticket:s.token,checks:verified,confirmed:true,masks:[...document.querySelectorAll('[data-mask]:checked')].map(el=>el.dataset.mask)};
   if(preview)run('previewPrint',request);
   else run('export',{...request,mode:'project',autoOpenStudio:$('openStudioOnce').checked})
  });
  if(can){
-  const required=document.querySelectorAll('.gateCheck :is(#confirmed,[data-confirm])');
+  const required=document.querySelectorAll('.gateCheck :is(#confirmed,#ackLimits,[data-confirm])');
   const ready=()=>{$('yes').disabled=[...required].some(c=>!c.checked)};
   for(const c of required)c.onchange=ready;
   ready()

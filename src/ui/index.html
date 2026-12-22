@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="zh-CN"><head><meta charset="utf-8"><meta name="color-scheme" content="dark"><meta name="viewport" content="width=device-width, initial-scale=1"><title>{{PRODUCT}} · 内测版 0.7.3</title><link rel="icon" type="image/png" href="brand.png"><link rel="stylesheet" href="style.css"><link rel="stylesheet" href="studio.css"><link rel="stylesheet" href="riskmap.css"><link rel="stylesheet" href="safety.css"><link rel="stylesheet" href="device.css"><link rel="stylesheet" href="storage.css"><link rel="stylesheet" href="statics.css"></head>
+<html lang="zh-CN"><head><meta charset="utf-8"><meta name="color-scheme" content="dark"><meta name="viewport" content="width=device-width, initial-scale=1"><title>{{PRODUCT}} · 内测版 0.7.4</title><link rel="icon" type="image/png" href="brand.png"><link rel="stylesheet" href="style.css"><link rel="stylesheet" href="studio.css"><link rel="stylesheet" href="riskmap.css"><link rel="stylesheet" href="safety.css"><link rel="stylesheet" href="device.css"><link rel="stylesheet" href="storage.css"><link rel="stylesheet" href="statics.css"><link rel="stylesheet" href="wizard.css"><link rel="stylesheet" href="infill.css"></head>
 <body>
 <header>
 <button class="brand" id="brand" title="返回首页" aria-label="{{PRODUCT}} · 返回首页">
@@ -7,11 +7,12 @@
  <span class="brand-name">{{PRODUCT}}</span>
 </button>
 <div id="updateChip">
- <button id="updateHub" type="button" title="版本与更新" aria-haspopup="dialog"><span id="buildLabel">BETA 0.7.3</span><b id="updateFlag" aria-live="polite" hidden></b></button>
+ <button id="updateHub" type="button" title="版本与更新" aria-haspopup="dialog"><span id="buildLabel">BETA 0.7.4</span><b id="updateFlag" aria-live="polite" hidden></b></button>
  <button id="muteUpdate" type="button" aria-label="本次启动不再提醒此版本" title="以后再说" hidden>✕</button>
 </div>
 <div id="project"></div>
 <div class="right">
+ <button class="soft" id="startWizard" title="从设备选择到工程导出的分步向导">分步向导</button>
  <button id="new"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M10 4v12M4 10h12"/></svg>导入</button>
  <button id="save" hidden><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M3 3h11l3 3v11H3zM6 3v5h7V3m-7 14v-6h8v6"/></svg>保存任务</button>
  <button id="clearWorkspace" hidden title="保存到最近任务，清空当前工作区并回到首页"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M12 8l5-6M3 14l5-7 7 5-4 5H3L1 16zM6 17l2-3m2 3 1-2M12 17h6"/></svg>清空工作区</button>
@@ -29,7 +30,7 @@
  <button class="primary" id="projectExport" title="可在 Bambu Studio 修改的 .3mf 工程">导出可编辑工程</button>
 </div>
 <div class="editTools" role="toolbar" aria-label="零件设置">
- <button id="native" title="读取 SW 装配实例">读取总装</button><button id="all">批量设置</button>
+ <button id="native" title="读取 SW 装配实例">读取总装</button><button id="infillAssist" class="soft">智能填充</button><button id="all">批量设置</button>
  <i class="divider"></i><div id="partTools"></div><button id="weigh" title="查看成品净重与含支撑的耗材估算">重量预估</button><button id="staticCheck" title="先排盘，再对当前单件做线弹性有限元初筛">静力初筛</button><span class="spacer"></span>
  <button id="cutTool" class="soft" title="选择图形，计算边距与间距，预览后再应用">一键镂空</button>
  <button id="downTool" class="soft" title="直接在模型上点击想要贴床的外侧面"><svg width="16" height="16" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M10 1v12m-5-5 5 5 5-5M2 17h16"/></svg>选面朝下</button><button id="angles" title="逐件微调旋转角度">微调角度</button>
@@ -83,6 +84,6 @@
 </dialog>
 <div id="working" hidden><div><div class="spin"></div><b id="busyTitle"></b><p id="busyMsg"></p><span id="busyElapsed"></span><small>文件在本机处理，原始工程保持不变</small></div></div>
 <input hidden type="file" id="filepick">
-<script src="three.min.js"></script><script src="orbit.js"></script><script src="viewer.js"></script><script src="main.js"></script><script src="device.js"></script><script src="faceEditor.js"></script><script src="studio.js"></script><script src="riskmap.js"></script><script src="safety.js"></script><script src="weigh.js"></script><script src="storage.js"></script><script src="updates.js"></script><script src="actions.js"></script>
+<script src="three.min.js"></script><script src="orbit.js"></script><script src="viewer.js"></script><script src="main.js"></script><script src="device.js"></script><script src="faceEditor.js"></script><script src="studio.js"></script><script src="riskmap.js"></script><script src="safety.js"></script><script src="weigh.js"></script><script src="storage.js"></script><script src="updates.js"></script><script src="infill.js"></script><script src="wizard.js"></script><script src="actions.js"></script>
 <script src="statics.js"></script>
 </body></html>

@@ -16,11 +16,11 @@ using Microsoft.Win32;
 
 [assembly: AssemblyTitle("PBS R27 首次配置")]
 [assembly: AssemblyProduct("PBS R27")]
-[assembly: AssemblyFileVersion("0.7.3.1")]
-[assembly: AssemblyVersion("0.7.3.1")]
+[assembly: AssemblyFileVersion("0.7.4.1")]
+[assembly: AssemblyVersion("0.7.4.1")]
 namespace PbsSetup {
  internal sealed class Status {
-  public string version="0.7.3", started=DateTime.UtcNow.ToString("o"), finished="", mode="", stage="start", message="", shortcut="untouched", launch="untouched";
+  public string version="0.7.4", started=DateTime.UtcNow.ToString("o"), finished="", mode="", stage="start", message="", shortcut="untouched", launch="untouched";
   public bool ok=false, files=false, net=false, vc=false, web=false, desktop=false, swRegistered=false, bambuFound=false;
   public int code=-1;
   public string[] missing=new string[0];

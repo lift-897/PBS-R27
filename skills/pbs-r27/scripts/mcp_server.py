@@ -17,7 +17,7 @@ import sys
 VERSION = "2026-07-28"
 LEGACY = ("2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05")
 PREFIX = "io.modelcontextprotocol/"
-INFO = {"name":"pbs-r27", "version":"0.7.3"}
+INFO = {"name":"pbs-r27", "version":"0.7.4"}
 CAPABILITIES = {"tools":{"listChanged":False}}
 SCRIPT = Path(__file__).with_name("pbs.py")
 MAX_LINE = 131072
@@ -43,7 +43,10 @@ def tool(name, description, args, required=()):
 TOOLS = [
     tool("pbs_catalog", "PBS 设备列表。给 device 和 diameter 可查可达区、禁区、耗材及输出能力。",
          dict(device=DEVICE,diameter=DIA,strict_official=dict(FLAG,description="按任务模式查询可用耗材，须传 device。"))),
-    tool("pbs_run", "先 pbs_preflight，向真人完整展示计划并获明确同意后，仅传 approval 执行。"
+    tool("pbs_guided","处理新文件时优先打开 PBS 可视向导，由本人选机型和设置并确认。首次传已授权的单个文件 path 或 sample=true。"
+         "只用 id 查询进度和导出结果，勿重复启动。禁止替用户确认。desktopJob 仅供在桌面版找回。",
+         dict(path=TEXT,sample=FLAG,id=TOKEN)),
+    tool("pbs_run", "无人值守流程先 pbs_preflight，向真人完整展示计划并获明确同意后，仅传 approval 执行。"
          "所有任务包括示例、清单、排盘都需确认。无 approval 只做预检，不得自行确认。耗时返回 operation。"
          "仅可交付可编辑工程和 STL，禁止上机。",
          dict(path=TEXT, sample=FLAG, job=TOKEN, revision=TOKEN,
@@ -60,7 +63,7 @@ TOOLS = [
               hole=dict(REPEATED,description="如 1:H001:+0.4 或 2:H003:3.4:keep"),
               recover=dict(REPEATED,description="如 2:split 或 2:merge"),
               guard=dict(REPEATED,description="仅兼容模式，如 2:brim，只在本次排盘生效"))),
-    tool("pbs_query", "用 job 读取摘要或明细，或用 operation 查询本次后台处理。行号从 1 开始。",
+    tool("pbs_query", "用 job 读取摘要或明细，或用 operation 查询本次后台处理。行号从 1 开始。parts 加 row 可查用途与只读填充建议，不能据此保证强度。",
          dict(job=TOKEN,operation=TOKEN,detail=choice("summary parts holes roots plates risks issues mass settings"),
               row=POSITIVE, find=TEXT, filter=choice("pending selected failed flagged"),
               offset=dict(type="integer",minimum=0),limit=dict(type="integer",minimum=1,maximum=40))),
@@ -81,7 +84,7 @@ TOOLS = [
          dict(job=TOKEN),("job",)),
 ]
 run_args=next(t for t in TOOLS if t["name"]=="pbs_run")["inputSchema"]["properties"]
-TOOLS.insert(1,tool("pbs_preflight","接到任务先调用。选 path、sample=true 或 job+revision，默认可编辑 project。"
+TOOLS.insert(1,tool("pbs_preflight","后台处理、续办或不使用可视向导时先调用。选 path、sample=true 或 job+revision，默认可编辑 project。"
                     "只读检查设置和文件，不转换 CAD。向用户展示设置，等待明确同意。approval 仅绑定参数，不能代替同意。",run_args.copy()))
 run_args["approval"]=dict(type="string",pattern="^[a-f0-9]{64}$",description="仅在用户同意对应预检计划后提交，不再传任何模型或设置。")
 BY_NAME = {t["name"]:t for t in TOOLS}
@@ -127,6 +130,11 @@ def command(name, args):
     path=None
     if name=="pbs_catalog":
         cmd=["catalog"]
+    elif name=="pbs_guided":
+        check(len(a)==1 and ("path" in a or "id" in a or a.get("sample") is True),
+              "打开时传单个 path 或 sample=true，查询时只传 id。")
+        path=a.pop("path",None)
+        cmd=["guided"]
     elif name=="pbs_update":
         cmd=["update"]
         action=a.get("action","status")
@@ -204,7 +212,7 @@ class Tools:
             return future.result()
         background=args.pop("background",False)
         cmd=command(name,args)
-        if name not in ("pbs_run","pbs_preflight","pbs_statics","pbs_path_review","pbs_update"):
+        if name not in ("pbs_run","pbs_preflight","pbs_statics","pbs_path_review","pbs_update","pbs_guided"):
             return invoke(cmd)
         if len(self.pending)>=16 or sum(not f.done() for f in self.pending.values())>=2:
             return dict(ok=False,error="请先取回尚未完成的操作结果。")

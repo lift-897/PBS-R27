@@ -1,4 +1,4 @@
-"""Offline PBS R27 0.7.3 setup check. Run with runtime/python.exe -I -B probe.py."""
+"""Offline PBS R27 0.7.4 setup check. Run with runtime/python.exe -I -B probe.py."""
 from collections import Counter
 from contextlib import redirect_stdout
 import json

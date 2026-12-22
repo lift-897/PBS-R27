@@ -26,7 +26,7 @@ const note=(s,w=true)=>'<div class="note '+(w?'warn':'')+'">'+esc(s)+'</div>';
 async function req(path,data){const r=await fetch(path,data?{method:'POST',body:JSON.stringify(data),headers:{'Content-Type':'application/json'}}:{});const x=await r.json();if(!r.ok)throw Error(x.error||'请求失败');return x}
 function snapshot(){
  if(!job)return {};
- const updates={};for(let p of job.parts){const {selected,qty,infill,support,orientation}=p;updates[p.id]={selected,qty,infill,support,orientation,resetposes:!!p.resetposes,keepFillet:Object.fromEntries((p.geo?.holes||[]).filter(h=>h.fillets?.length&&h.delta).map(h=>[h.id,h.keepFillet!==false])),target:Object.fromEntries((p.geo?.holes||[]).filter(h=>h.target!=null).map(h=>[h.id,h.target])),delta:Object.fromEntries((p.geo?.holes||[]).map(h=>[h.id,h.delta||0]))}}
+ const updates={};for(let p of job.parts){const {selected,qty,infill,support,orientation}=p;updates[p.id]={selected,qty,infill,infillPurpose:p.infillPurpose||'auto',support,orientation,resetposes:!!p.resetposes,keepFillet:Object.fromEntries((p.geo?.holes||[]).filter(h=>h.fillets?.length&&h.delta).map(h=>[h.id,h.keepFillet!==false])),target:Object.fromEntries((p.geo?.holes||[]).filter(h=>h.target!=null).map(h=>[h.id,h.target])),delta:Object.fromEntries((p.geo?.holes||[]).map(h=>[h.id,h.delta||0]))}}
  return {key:job.key,updates,settings:job.settings}
 }
 const pause=ms=>new Promise(r=>setTimeout(r,ms));
@@ -38,14 +38,14 @@ async function run(op,more={},planAfter=false){
  busy(({storage:storageProgress[more.mode],aiShare:'创建 AI 任务副本',aiOpen:'接收 AI 任务',aiAllow:'授权模型目录',aiRemove:'撤销授权',favorite:'保存机型收藏',safety:'正在核对模板与实际排盘',previewPrint:'临时切片并检查挤出与空驶路径',stock:'正在载入耗材预设',weigh:more.slice?'切片复核用料':'估算成品重量',recover:'重新处理多实体',guard:'核对逐件防炒面设置',handoff:'准备 Bambu Studio 副本',cutApply:'应用镂空',cutClear:'恢复原始板件',sample:'载入示例',import:'读取项目',native:'读取 SOLIDWORKS 装配',plan:'排盘与几何校验',rotate:'更新朝向并检查整盘',export:more.mode==='geometry'?'导出纯几何':'导出可编辑工程',analyze:'检查零件',prepare3d:'准备交互 3D',save:'保存任务'})[op]||'更新工作区');
  try{
   if(job&&dirty&&['import','sample','open','aiOpen','storage'].includes(op)){await req('save',snapshot());await waitDone()}
-  const payload=['storage','autoOpenStudio'].includes(op)?more:{...snapshot(),...more};
+  const payload=['storage','autoOpenStudio','wizardImport'].includes(op)?more:{...snapshot(),...more};
   if(op==='save')delete payload.autoOpenStudio;
   await req(op,payload);await waitDone();
   if(op==='save'&&typeof more.autoOpenStudio==='boolean'&&more.autoOpenStudio!==(state.pref.autoOpenStudio!==false)){
    try{await req('autoOpenStudio',{enabled:more.autoOpenStudio});await waitDone()}
    catch(e){await reload();modal('任务已保存，本机设置未更新',note(e.message));return}
   }
-  if(['open','aiOpen','sample','import','home','native'].includes(op)){reviewMode='holes';selected='';photoMode=false;filter='print';query='';instance='';copyNo=1;pickingFace=false;matFilter='any';page='part';plate=0;holeId=''}
+  if(['open','aiOpen','sample','import','home','native','wizardImport'].includes(op)){reviewMode='holes';selected='';photoMode=false;filter='print';query='';instance='';copyNo=1;pickingFace=false;matFilter='any';page='part';plate=0;holeId=''}
   if(['cutApply','cutClear','recover'].includes(op)){page='part';holeId='';pickingFace=photoMode=false;selected=more.id;instance='';copyNo=1;reviewMode='holes'}
   if(op==='recover'){filter='all';matFilter='any';query=''}
   if(op==='plan'){page='bed';pickingFace=false;holeId='';plate=0}
@@ -54,6 +54,7 @@ async function run(op,more={},planAfter=false){
   if(op==='rotate'||op==='plan')photoMode=false;
   if(!['rotate','plan','export'].includes(op))pickingFace=false;
   await reload();
+  if(window.pbsWizard?.after(op,more))return;
   if(op==='storage')showStorage(more.mode);
   if(op==='aiAllow'||op==='aiRemove')aiHub('access');
   if(op==='aiShare')aiHub('jobs',state.toolResult);
@@ -111,7 +112,7 @@ async function run(op,more={},planAfter=false){
    if(manual.length)msg(manual.length+' 款需要处理，可在「待手动」查看原因。');
    else if(!picked().length){filter='all';drawList();msg('请在清单中勾选需要打印的零件。')}
   }
- }catch(e){if(op==='storage')return storageError(e);if(op==='previewPrint')return pathFailure(e.message);if(op==='stock'||more.device)drawTools();modal('本次操作未完成','<p>'+esc(e.message)+'</p>'+note('原始文件没有改动。请检查提示后重试。',false))}
+ }catch(e){window.pbsWizard?.failed(op);if(op==='storage')return storageError(e);if(op==='previewPrint')return pathFailure(e.message);if(op==='stock'||more.device)drawTools();modal('本次操作未完成','<p>'+esc(e.message)+'</p>'+note('原始文件没有改动。请检查提示后重试。',false))}
  finally{locked=false;$('working').hidden=true}
 }
 function planFeedback(){

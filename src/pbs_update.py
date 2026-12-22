@@ -13,7 +13,7 @@ import urllib.parse
 import urllib.request
 import zipfile
 
-CURRENT = 'v0.7.3-beta.1'
+CURRENT = 'v0.7.4-beta.1'
 REPO = 'lift-897/PBS-R27'
 PACKAGE = 'PBS_R27_Beta_x64.zip'
 API = 'https://api.github.com/repos/' + REPO

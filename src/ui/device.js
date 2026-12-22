@@ -101,15 +101,20 @@ function bedPreview(model,tool){
   (restricted?'<small class="toolLimit">斜纹 · 工具不可达</small>':'')+
   (excluded?'<small class="keepout">红色 · 禁止放置</small>':'')+'</div></div>'
 }
-function chooseDevice(saved){
- const o=job.settings, d=saved||{machine:o.machine,nozzle:o.nozzle,diameter:jobDiameter(),family:'all',search:''};
+function chooseDevice(saved,advance){
+ const o=job?.settings||{machine:'H2D',nozzle:2,diameter:.4};
+ const d={machine:o.machine,nozzle:o.nozzle,diameter:o.diameter||.4,family:'all',search:'',...saved};
  const machines=state.machines, favorites=state.pref.favorites||[];
  const names=Object.keys(machines).sort((a,b)=>Number(favorites.includes(b))-Number(favorites.includes(a))||a.localeCompare(b,'en',{numeric:true}));
  const families={all:'全部',fav:'收藏',A:'A 系列',P:'P 系列',X:'X 系列',H:'H 系列'};
  modal('选择打印机','<div class="catalog"><div class="catalogPick"><input type="search" id="findDevice" placeholder="搜索机型、设备 ID，如 X1C" value="'+esc(d.search)+'" aria-label="搜索打印机">'+
   '<div class="deviceFilters">'+Object.entries(families).map(([f,label])=>'<button data-family="'+f+'">'+label+'</button>').join('')+'</div>'+
   '<div class="deviceList scroll"></div></div><div id="deviceInfo" class="scroll"></div></div>',
-  '应用到本任务',()=>changeDevice({machine:d.machine,nozzle:d.nozzle,diameter:d.diameter}));
+  '应用到本任务',()=>{
+   const choice={machine:d.machine,nozzle:d.nozzle,diameter:d.diameter};
+   if(advance){advance(choice);return false}
+   changeDevice(choice)
+  });
  const list=document.querySelector('.deviceList');
  $('yes').parentNode.insertAdjacentHTML('afterbegin','<small class="catalogWarning">更换设备或喷嘴后恢复模板耗材，需重新排盘。</small>');
  function renderList(){
@@ -134,11 +139,11 @@ function chooseDevice(saved){
   list.querySelectorAll('.pinModel').forEach(b=>b.onclick=async()=>{
    const machine=b.dataset.pin;
    await run('favorite',{machine,favorite:!favorites.includes(machine)});
-   if(!$('dialog').open&&job)chooseDevice(d)
+   if(!$('dialog').open){if(advance)window.pbsWizard.device(d);else if(job)chooseDevice(d)}
   })
  }
  function renderDetail(){
-  const m=d.machine,model=machines[m],tool=model.tools.find(t=>t.nozzle===d.nozzle),active=job.settings.machine===m&&o.nozzle===d.nozzle&&jobDiameter()===d.diameter;
+  const m=d.machine,model=machines[m],tool=model.tools.find(t=>t.nozzle===d.nozzle),active=!!job&&o.machine===m&&o.nozzle===d.nozzle&&jobDiameter()===d.diameter;
   const {level,reason}=eligibility(m,d.diameter);
   $('deviceInfo').innerHTML='<div class="deviceTitle"><h3>'+esc(m)+'</h3>'+tagForDevice(m,d.diameter)+'</div>'+
    '<div class="fields"><label>工具位置<select id="toolPick" '+(model.tools.length===1?'disabled':'')+'>'+toolOptions(model,d.nozzle)+'</select></label>'+
@@ -154,7 +159,7 @@ function chooseDevice(saved){
    d.nozzle=Number($('toolPick').value);d.diameter=Number($('diameterPick').value);
    renderDetail();$(id).focus()
   };
-  $('yes').textContent=active?'当前设备':'应用到本任务';$('yes').disabled=active
+  $('yes').textContent=advance?'确认机型并继续':active?'当前设备':'应用到本任务';$('yes').disabled=!advance&&active
  }
  $('findDevice').oninput=e=>{d.search=e.target.value;renderList();list.scrollTop=0};
  document.querySelectorAll('[data-family]').forEach(b=>b.onclick=()=>{d.family=b.dataset.family;renderList();list.scrollTop=0});
